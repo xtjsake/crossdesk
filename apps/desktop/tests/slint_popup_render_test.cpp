@@ -225,8 +225,9 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   main->window().dispatch_pointer_scroll_event(slint::LogicalPosition({width / 2, top + 260}), 0, -1200);
   screen.Settle();
   const float toggle_x = width / 2 + 144, toggle_y = top + 322;
+  // Sample the switch track away from its antialiased edge and moving thumb.
   const auto toggle_pixels = [&] {
-    return screen.Region(int(toggle_x - 18), int(toggle_y - 10), 36, 20);
+    return screen.Region(int(toggle_x), int(toggle_y - 2), 1, 5);
   };
   const auto save_snapshot = [&](const std::string& suffix) {
     if (const char* snapshot = std::getenv("CROSSDESK_AUTOSTART_UI_SNAPSHOT")) {
