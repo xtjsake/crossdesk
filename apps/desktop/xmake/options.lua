@@ -34,6 +34,12 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Show the RustDesk-style desktop and connection history")
     option_end()
 
+    option("CROSSDESK_RUSTDESK_DISPLAY_VERSION")
+        set_default("")
+        set_showmenu(true)
+        set_description("Show this RustDesk release version in the customized desktop")
+    option_end()
+
     option("CROSSDESK_INCOMING_ONLY")
         set_default(false)
         set_showmenu(true)

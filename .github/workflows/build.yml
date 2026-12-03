@@ -57,7 +57,7 @@ jobs:
         id: version
         shell: bash
         env:
-          PATCH_NUMBER: ${{ inputs.patch || (github.ref_name == 'codex/rustdesk-macos-arm64' && '1') || '0' }}
+          PATCH_NUMBER: ${{ inputs.patch || (github.ref_name == 'codex/rustdesk-macos-arm64' && '2') || '0' }}
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
           if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
@@ -296,9 +296,21 @@ jobs:
       - name: Update xmake repositories
         run: xmake repo -u
 
+      - name: Resolve the latest stable RustDesk version
+        if: env.MAC_RUSTDESK_DESKTOP == 'true'
+        shell: bash
+        run: |
+          RELEASE_TAG="$(gh api repos/rustdesk/rustdesk/releases/latest --jq '.tag_name')"
+          DISPLAY_VERSION="${RELEASE_TAG#v}"
+          if [[ ! "$DISPLAY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected RustDesk release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          echo "RUSTDESK_DISPLAY_VERSION=$DISPLAY_VERSION" >> "$GITHUB_ENV"
+
       - name: Build CrossDesk
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --CROSSDESK_RUSTDESK_DESKTOP=${MAC_RUSTDESK_DESKTOP} -vyD
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --CROSSDESK_RUSTDESK_DESKTOP=${MAC_RUSTDESK_DESKTOP} --CROSSDESK_RUSTDESK_DISPLAY_VERSION="${RUSTDESK_DISPLAY_VERSION:-}" -vyD
           xmake b -vy crossdesk
 
       - name: Import Developer ID certificates and notarization credentials
@@ -347,6 +359,9 @@ jobs:
             [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_INFO")" == RustDesk ]]
             [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_INFO")" == cn.crossdesk.app ]]
             [[ "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_INFO")" == 14.0 ]]
+            if [[ -n "${RUSTDESK_DISPLAY_VERSION:-}" ]]; then
+              [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_INFO")" == "$RUSTDESK_DISPLAY_VERSION" ]]
+            fi
           fi
 
       - name: Install and verify the ARM64 package
@@ -396,14 +411,14 @@ jobs:
 
       - name: Name ARM64 installer
         if: matrix.arch == 'arm64' && !startsWith(github.ref, 'refs/tags/')
-        run: cp "crossdesk-macos-arm64-${VERSION_NUM}.pkg" "RustDesk-macOS-arm64-${VERSION_NUM}.pkg"
+        run: cp "crossdesk-macos-arm64-${VERSION_NUM}.pkg" "RustDesk-macOS-arm64-${RUSTDESK_DISPLAY_VERSION:-${VERSION_NUM}}.pkg"
 
       - name: Upload RustDesk ARM64 installer
         if: matrix.arch == 'arm64' && !startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v6
         with:
-          name: RustDesk-macOS-arm64-${{ env.VERSION_NUM }}
-          path: RustDesk-macOS-arm64-${{ env.VERSION_NUM }}.pkg
+          name: RustDesk-macOS-arm64-${{ env.RUSTDESK_DISPLAY_VERSION || env.VERSION_NUM }}
+          path: RustDesk-macOS-arm64-${{ env.RUSTDESK_DISPLAY_VERSION || env.VERSION_NUM }}.pkg
           if-no-files-found: error
 
       - name: Move files to release dir

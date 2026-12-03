@@ -3984,7 +3984,11 @@ void GuiApplication::SyncMainWindow() {
         main->set_update_check_status(ui::UpdateCheckStatus::Failed);
         break;
     }
+#if defined(CROSSDESK_RUSTDESK_DISPLAY_VERSION)
+    main->set_current_version(CROSSDESK_RUSTDESK_DISPLAY_VERSION);
+#else
     main->set_current_version(CROSSDESK_VERSION);
+#endif
     main->set_latest_version(UiText(latest_version_));
     main->set_release_name(UiText(release_name_));
     main->set_release_date(UiText(release_date_));

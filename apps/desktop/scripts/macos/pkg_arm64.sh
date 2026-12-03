@@ -59,12 +59,17 @@ normalize_app_version() {
 }
 
 APP_VERSION="$(normalize_app_version "$1")"
+DISPLAY_VERSION="${RUSTDESK_DISPLAY_VERSION:-${APP_VERSION}}"
+if [[ -n "${RUSTDESK_DISPLAY_VERSION:-}" && ! "$DISPLAY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Invalid RustDesk version: $DISPLAY_VERSION" >&2
+    exit 1
+fi
 
 APP_BUNDLE="${DISPLAY_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-INSTALLER_TITLE="${DISPLAY_NAME} ${APP_VERSION}"
+INSTALLER_TITLE="${DISPLAY_NAME} ${DISPLAY_VERSION}"
 
 PKG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.pkg"
 DMG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.dmg"
@@ -103,7 +108,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>CFBundleVersion</key>
     <string>${APP_VERSION}</string>
     <key>CFBundleShortVersionString</key>
-    <string>${APP_VERSION}</string>
+    <string>${DISPLAY_VERSION}</string>
     <key>CFBundleExecutable</key>
     <string>${APP_EXECUTABLE}</string>
     <key>CFBundlePackageType</key>

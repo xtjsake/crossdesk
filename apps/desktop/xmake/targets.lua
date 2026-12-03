@@ -1,6 +1,13 @@
 function setup_targets()
     local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
+    local gui_version_defines = {version_define}
+    local display_version = get_config("CROSSDESK_RUSTDESK_DISPLAY_VERSION")
+    if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) and display_version
+        and display_version:match("^%d+%.%d+%.%d+$") then
+        table.insert(gui_version_defines, "CROSSDESK_RUSTDESK_DISPLAY_VERSION=\""
+            .. display_version .. "\"")
+    end
     local windows_resource_defines = {
         "CROSSDESK_VERSION_STRING=\"" .. crossdesk_version .. "\""
     }
@@ -744,7 +751,8 @@ function setup_targets()
         -- Only these translation units consume the application version. Keep
         -- version changes out of the flags for media and the rest of the GUI.
         add_files("apps/desktop/src/gui/application/gui_application.cpp",
-            "apps/desktop/src/gui/runtime/peer_event_handler.cpp",
+            {defines = gui_version_defines})
+        add_files("apps/desktop/src/gui/runtime/peer_event_handler.cpp",
             {defines = version_define})
         add_includedirs("apps/desktop/src", "apps/desktop/src/gui", {public = true})
         add_includedirs("apps/desktop/src/platform/common/input")

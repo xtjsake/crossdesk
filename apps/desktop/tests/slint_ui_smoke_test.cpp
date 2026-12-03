@@ -445,6 +445,9 @@ int RunCaptureMode(
     window->window().set_size(slint::LogicalSize(slint::Size<float>{
         window->get_minimum_window_width(), window->get_minimum_window_height()}));
     window->set_remote_id_input("123 456 789");
+    window->set_controllers(
+        std::make_shared<slint::VectorModel<crossdesk::ui::ControllerEntry>>(
+            std::vector<crossdesk::ui::ControllerEntry>{{"123456780", "Studio Mac"}}));
     std::vector<crossdesk::ui::RecentConnection> devices;
     for (int i = 0; i < 4; ++i) {
       crossdesk::ui::RecentConnection device{};
@@ -917,8 +920,9 @@ bool VerifyRustDeskDesktop() {
   auto window = crossdesk::ui::MainWindow::create();
   window->set_rustdesk_desktop(true);
   window->set_ip_direct_enabled(false);
+  const float width = window->get_minimum_window_width();
   window->window().set_size(slint::LogicalSize(slint::Size<float>{
-      window->get_minimum_window_width(), window->get_minimum_window_height()}));
+      width, window->get_minimum_window_height()}));
   window->set_remote_id_input("987 654 321");
 
   bool connected = false, opened_recent = false;
@@ -936,12 +940,25 @@ bool VerifyRustDeskDesktop() {
   window->set_recent_connections(
       std::make_shared<slint::VectorModel<crossdesk::ui::RecentConnection>>(
           std::vector{device}));
-  for (const auto& point : {slint::Point<float>{520, 184}, slint::Point<float>{280, 359}}) {
-    const auto position = slint::LogicalPosition(point);
+  const auto click = [&](float x, float y) {
+    const auto position = slint::LogicalPosition(slint::Point<float>{x, y});
     window->window().dispatch_pointer_press_event(position, slint::PointerEventButton::Left);
     window->window().dispatch_pointer_release_event(position, slint::PointerEventButton::Left);
-  }
-  return connected && opened_recent;
+  };
+  click(520, 184);
+  click(280, 359);
+  if (!connected || !opened_recent) return false;
+
+  window->set_controllers(
+      std::make_shared<slint::VectorModel<crossdesk::ui::ControllerEntry>>(
+          std::vector<crossdesk::ui::ControllerEntry>{{"123456780", "Studio Mac"}}));
+  click(width - 65, 13);
+  if (window->get_controller_panel_open()) return false;
+  click(width - 18, 13);
+  click(width - 55, 51);
+  if (!window->get_controller_panel_open()) return false;
+  click(280, 359);
+  return !window->get_controller_panel_open();
 }
 
 bool VerifyIncomingDesktop() {

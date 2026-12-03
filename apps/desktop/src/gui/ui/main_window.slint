@@ -1546,10 +1546,8 @@ export component MainWindow inherits Window {
             clicked => { focus-sink.focus(); }
         }
 
-        // Slint owns the client area below the native macOS title bar. Draw
-        // the boundary here because AppKit's titlebar separator is not shown
-        // reliably when winit creates a window without an NSToolbar.
-        SurfaceSeparator {
+        // The styled desktop draws its titlebar divider at the bottom of the bar.
+        if !root.styled-desktop: SurfaceSeparator {
             x: 0px;
             y: 0px;
             width: parent.width;
@@ -1612,7 +1610,7 @@ export component MainWindow inherits Window {
             clicked => { root.open-gallery(); }
         }
         controlled-button := WorkbenchButton {
-            visible: !root.gallery-mode && root.controllers.length > 0;
+            visible: !root.gallery-mode && !root.rustdesk-desktop && root.controllers.length > 0;
             x: menu-button.x - self.width - 8px;
             y: menu-button.y + (menu-button.height - self.height) / 2;
             z: 8;
@@ -2933,7 +2931,8 @@ export component MainWindow inherits Window {
         clicked => {
             if root.controller-panel-open {
                 root.controller-panel-open = false;
-                controlled-button.focus();
+                if root.rustdesk-desktop { menu-button.focus(); }
+                else { controlled-button.focus(); }
             } else {
                 root.menu-open = false;
                 focus-sink.focus();
@@ -2942,8 +2941,12 @@ export component MainWindow inherits Window {
     }
 
     if !root.gallery-mode && root.controller-panel-open: ServerPanel {
-        x: max(8px, controlled-button.x + controlled-button.width - self.width);
-        y: controlled-button.y + controlled-button.height + 6px;
+        x: max(8px, (root.rustdesk-desktop
+            ? menu-button.x + menu-button.width
+            : controlled-button.x + controlled-button.width) - self.width);
+        y: (root.rustdesk-desktop
+            ? menu-button.y + menu-button.height
+            : controlled-button.y + controlled-button.height) + 6px;
         width: min(self.preferred-width, parent.width - 16px);
         height: min(self.content-height, parent.height - self.y - 8px);
         border-radius: UiRadius.menu;
@@ -2955,7 +2958,11 @@ export component MainWindow inherits Window {
         select-file => { root.send-controller-file(root.controllers[root.selected-controller].remote-id); }
         disconnect-controller(id) => { root.disconnect-controller(id); }
         disconnect-all => { root.disconnect-all-controllers(); }
-        dismiss-panel => { root.controller-panel-open = false; controlled-button.focus(); }
+        dismiss-panel => {
+            root.controller-panel-open = false;
+            if root.rustdesk-desktop { menu-button.focus(); }
+            else { controlled-button.focus(); }
+        }
         init => { self.focus(); }
     }
 
@@ -2964,6 +2971,7 @@ export component MainWindow inherits Window {
         x: menu-button.x + menu-button.width - self.width;
         y: menu-button.y + menu-button.height + 6px;
         width: max(128px, max(menu-feedback-label.preferred-width, menu-settings-label.preferred-width,
+                   menu-connections-label.preferred-width,
                    menu-about-label.preferred-width, menu-messages-label.preferred-width
                    + (root.announcement-unread > 0 ? menu-message-badge.width + 8px : 0px)) + 28px);
         height: application-menu-content.preferred-height;
@@ -2972,9 +2980,19 @@ export component MainWindow inherits Window {
         border-radius: UiRadius.menu;
         z: 10;
         TouchArea { }
+        menu-connections-label := Text {
+            visible: false;
+            font-size: 12px;
+            text: root.rustdesk-desktop && root.controllers.length > 0
+                ? GalleryStrings.tr("当前连接", "Active connections", "Активные подключения") : "";
+        }
         application-menu-content := VerticalLayout {
             padding: 6px;
             spacing: 0px;
+            if menu-connections-label.text != "": WorkbenchButton {
+                height: 30px; quiet: true; text-size: 12px; text: menu-connections-label.text;
+                clicked => { root.menu-open = false; root.controller-panel-open = true; }
+            }
             if root.styled-desktop && root.ip-direct-enabled && !root.id-connections-blocked: WorkbenchButton {
                 height: 30px; quiet: true;
                 text: root.lan-mode ? GalleryStrings.texts[67] : GalleryStrings.texts[66];
