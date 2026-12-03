@@ -24,6 +24,7 @@ export component WorkbenchButton inherits FlatSurface {
     in property <color> hover-background: ButtonStyle.hover;
     in property <color> pressed-background: ButtonStyle.pressed;
     in property <string> icon;
+    in property <length> icon-size: root.soft ? 12px : 14px;
     in property <string> tooltip;
     in property <bool> tooltip-above: false;
     in property <bool> tooltip-align-left: false;
@@ -81,7 +82,7 @@ export component WorkbenchButton inherits FlatSurface {
             text: root.icon;
             font-family: "Font Awesome 6 Free";
             font-weight: 900;
-            font-size: root.soft ? 12px : 14px;
+            font-size: root.icon-size;
             color: root.icon-color;
             vertical-alignment: center;
             accessible-role: none;

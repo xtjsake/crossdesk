@@ -438,6 +438,27 @@ int RunCaptureMode(
     window->window().set_size(slint::LogicalSize(slint::Size<float>{
         window->get_minimum_window_width(), window->get_minimum_window_height()}));
   }
+  if (options.page == "rustdesk-desktop") {
+    window->set_custom_titlebar(false);
+    window->set_wayland_titlebar(false);
+    window->set_rustdesk_desktop(true);
+    window->window().set_size(slint::LogicalSize(slint::Size<float>{
+        window->get_minimum_window_width(), window->get_minimum_window_height()}));
+    window->set_remote_id_input("123 456 789");
+    std::vector<crossdesk::ui::RecentConnection> devices;
+    for (int i = 0; i < 4; ++i) {
+      crossdesk::ui::RecentConnection device{};
+      device.remote_id = std::to_string(100000000 + i);
+      device.formatted_id = "100 000 00" + std::to_string(i);
+      device.host_name = i < 2 ? (i == 0 ? "Office MacBook" : "Studio Mac mini")
+                              : (i == 2 ? "Office Laptop" : "Workstation");
+      device.display_name = device.host_name;
+      device.platform = i < 2 ? "macos" : "windows";
+      devices.push_back(device);
+    }
+    window->set_recent_connections(
+        std::make_shared<slint::VectorModel<crossdesk::ui::RecentConnection>>(devices));
+  }
   if (!ConfigureDocumentationDemo(window, options)) {
     return 8;
   }
@@ -892,6 +913,37 @@ bool VerifySystemShortcutMenu() {
   return commands == std::vector<std::string>{"Ctrl+Alt+Del", "Win+L"};
 }
 
+bool VerifyRustDeskDesktop() {
+  auto window = crossdesk::ui::MainWindow::create();
+  window->set_rustdesk_desktop(true);
+  window->set_ip_direct_enabled(false);
+  window->window().set_size(slint::LogicalSize(slint::Size<float>{
+      window->get_minimum_window_width(), window->get_minimum_window_height()}));
+  window->set_remote_id_input("987 654 321");
+
+  bool connected = false, opened_recent = false;
+  window->on_connect_requested([&](slint::SharedString id) {
+    connected = id == "987 654 321";
+  });
+  window->on_recent_connect([&](slint::SharedString id) {
+    opened_recent = id == "123456789";
+  });
+  crossdesk::ui::RecentConnection device{};
+  device.remote_id = "123456789";
+  device.formatted_id = "123 456 789";
+  device.display_name = "Studio Mac";
+  device.platform = "macos";
+  window->set_recent_connections(
+      std::make_shared<slint::VectorModel<crossdesk::ui::RecentConnection>>(
+          std::vector{device}));
+  for (const auto& point : {slint::Point<float>{520, 184}, slint::Point<float>{280, 359}}) {
+    const auto position = slint::LogicalPosition(point);
+    window->window().dispatch_pointer_press_event(position, slint::PointerEventButton::Left);
+    window->window().dispatch_pointer_release_event(position, slint::PointerEventButton::Left);
+  }
+  return connected && opened_recent;
+}
+
 bool VerifyIncomingDesktop() {
   auto window = crossdesk::ui::MainWindow::create();
   window->set_incoming_only(true);
@@ -960,6 +1012,10 @@ bool VerifyRemoteIdEditing() {
 } // namespace
 
 int main() {
+  if (!VerifyRustDeskDesktop()) {
+    std::cerr << "RustDesk desktop must support typed and recent connections\n";
+    return 15;
+  }
   if (!VerifyIncomingDesktop()) {
     std::cerr << "Incoming desktop must support local credentials and keep outgoing controls hidden\n";
     return 14;

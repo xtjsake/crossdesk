@@ -446,17 +446,21 @@ bool ConfigureMainWindowChrome(void *opaque_slint_view, bool gallery) {
     window.excludedFromWindowsMenu = NO;
     if (gallery) gallery_window = window;
     if (gallery && gallery_fullscreen) return true;
+#if defined(CROSSDESK_RUSTDESK_DESKTOP)
+    window.styleMask |= NSWindowStyleMaskResizable;
+#else
     if (gallery)
       window.styleMask |= NSWindowStyleMaskResizable;
     else
       window.styleMask &= ~NSWindowStyleMaskResizable;
+#endif
     window.collectionBehavior =
         (window.collectionBehavior & ~(NSWindowCollectionBehaviorFullScreenPrimary |
                                        NSWindowCollectionBehaviorFullScreenAuxiliary |
                                        NSWindowCollectionBehaviorFullScreenAllowsTiling)) |
         NSWindowCollectionBehaviorFullScreenNone;
 
-#if defined(CROSSDESK_INCOMING_ONLY)
+#if defined(CROSSDESK_INCOMING_ONLY) || defined(CROSSDESK_RUSTDESK_DESKTOP)
     if (!gallery) {
       window.styleMask |= NSWindowStyleMaskFullSizeContentView;
       window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];

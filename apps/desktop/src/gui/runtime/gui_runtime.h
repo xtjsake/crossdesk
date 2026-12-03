@@ -268,6 +268,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool CheckAccessibilityPermission();
   void OpenScreenRecordingPreferences();
   void OpenAccessibilityPreferences();
+  void RevealMacApplicationForPermissions();
   void RefreshMacPermissionStatus(bool force);
   bool EnsureMacScreenRecordingPermission();
   bool EnsureMacAccessibilityPermission();

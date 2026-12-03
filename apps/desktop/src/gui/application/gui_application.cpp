@@ -1566,7 +1566,10 @@ void GuiApplication::InitializeUi() {
   slint::set_xdg_app_id("crossdesk");
 #endif
   ui_ = std::make_unique<SlintUi>();
-#if defined(CROSSDESK_INCOMING_ONLY)
+#if defined(CROSSDESK_RUSTDESK_DESKTOP)
+  ui_->main->set_rustdesk_desktop(true);
+  ui_->main->set_update_open(false);
+#elif defined(CROSSDESK_INCOMING_ONLY)
   ui_->main->set_incoming_only(true);
   ui_->main->set_update_open(false);
   ui_->main->on_incoming_layout_changed([this] {
@@ -1608,7 +1611,7 @@ void GuiApplication::InitializeUi() {
 #endif
   const auto last_presented = config_center_->GetLastPresentedRelease();
   ui_->main->set_release_welcome_pending(
-      !ui_->main->get_incoming_only() &&
+      !ui_->main->get_incoming_only() && !ui_->main->get_rustdesk_desktop() &&
       (last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION)));
 #if defined(__APPLE__)
   ui_->video_scheduler.Start([this](double queued_ms) {
@@ -2487,8 +2490,12 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_request_screen_recording_permission([this] {
 #ifdef __APPLE__
     OpenScreenRecordingPreferences();
-    mac_screen_recording_permission_requested_ = true;
     RefreshMacPermissionStatus(true);
+#endif
+  });
+  main->on_reveal_permission_application([this] {
+#ifdef __APPLE__
+    RevealMacApplicationForPermissions();
 #endif
   });
   main->on_install_virtual_microphone([this] {
@@ -2499,7 +2506,6 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_request_accessibility_permission([this] {
 #ifdef __APPLE__
     OpenAccessibilityPreferences();
-    mac_accessibility_permission_requested_ = true;
     RefreshMacPermissionStatus(true);
 #endif
   });
@@ -4057,11 +4063,23 @@ void GuiApplication::SyncMainWindow() {
     ui_->recent_preview_size = preview_size;
     ui_->recent_preview_images.clear();
   }
+  const std::string recent_search(ui_->main->get_recent_search());
+  const auto matches_search = [&](std::string_view value) {
+    return std::search(value.begin(), value.end(), recent_search.begin(), recent_search.end(),
+                       [](unsigned char lhs, unsigned char rhs) {
+                         return std::tolower(lhs) == std::tolower(rhs);
+                       }) != value.end();
+  };
   const auto matches_view = [&](const Thumbnail::RecentConnection& connection) {
     const bool is_lan = connection.incoming_lan || !connection.lan.address.empty();
     return lan_mode == is_lan && incoming == !connection.controller_id.empty() &&
            (incoming || lan_mode ||
-            ui_->gallery.MatchesGroup(connection.remote_id, ui_->recent_group_filter));
+            ui_->gallery.MatchesGroup(connection.remote_id, ui_->recent_group_filter)) &&
+           (recent_search.empty() || matches_search(connection.remote_id) ||
+            matches_search(FormatPeerId(connection.remote_id.c_str())) ||
+            matches_search(connection.controller_id) || matches_search(connection.remote_host_name) ||
+            matches_search(connection.lan.address) ||
+            matches_search(settings_.RecentConnectionDisplayName(connection)));
   };
   std::ostringstream signature_builder;
   signature_builder << save_previews << '\n'
@@ -4099,6 +4117,7 @@ void GuiApplication::SyncMainWindow() {
     // has_thumbnail must remain false so the remote platform is rendered.
     ui::RecentConnection item{};
     item.remote_id = UiText(connection.remote_id);
+    item.formatted_id = UiText(FormatPeerId(connection.remote_id.c_str()));
     item.host_name = UiText(connection.remote_host_name);
     item.display_name = UiText(settings_.RecentConnectionDisplayName(connection));
     item.platform = UiText(HostPlatformName(connection.platform));

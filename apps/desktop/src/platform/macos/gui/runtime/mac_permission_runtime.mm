@@ -9,8 +9,6 @@
 #include <CoreAudio/CoreAudio.h>
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
-#include <cstdlib>
-#include <string>
 
 namespace crossdesk {
 
@@ -40,16 +38,12 @@ bool HasCrossDeskMicrophone() {
          device != kAudioObjectUnknown;
 }
 
-void OpenPrivacyPreferences(const char *pane) {
-  if (pane == nullptr || pane[0] == '\0') {
-    return;
+void OpenPrivacyPreferences(NSString* pane) {
+  NSString* url = [@"x-apple.systempreferences:com.apple.preference.security?"
+      stringByAppendingString:pane];
+  if (![NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:url]]) {
+    LOG_WARN("Could not open macOS Privacy & Security settings");
   }
-
-  std::string command =
-      "open \"x-apple.systempreferences:com.apple.preference.security?";
-  command += pane;
-  command += "\"";
-  system(command.c_str());
 }
 } // namespace
 
@@ -90,25 +84,31 @@ void GuiRuntime::OpenMacMicrophoneInstaller() {
 
 void GuiRuntime::OpenAccessibilityPreferences() {
   if (mac_permission_migration_task_.valid()) return;
-  if (!mac_accessibility_permission_requested_) {
-    NSDictionary *options = @{(__bridge id)kAXTrustedCheckOptionPrompt : @YES};
+  if (!mac_accessibility_permission_requested_ && !CheckAccessibilityPermission()) {
+    mac_accessibility_permission_requested_ = true;
+    NSDictionary* options = @{(__bridge id)kAXTrustedCheckOptionPrompt : @YES};
     AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
-  } else {
-    OpenPrivacyPreferences("Privacy_Accessibility");
+  }
+  // A previous denial or a stale entry can suppress the native prompt.
+  OpenPrivacyPreferences(@"Privacy_Accessibility");
+}
+
+void GuiRuntime::RevealMacApplicationForPermissions() {
+  NSURL* app = NSBundle.mainBundle.bundleURL;
+  if ([app.pathExtension isEqualToString:@"app"]) {
+    [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[app]];
   }
 }
 
 void GuiRuntime::OpenScreenRecordingPreferences() {
   if (mac_permission_migration_task_.valid()) return;
   if (@available(macOS 10.15, *)) {
-    if (!mac_screen_recording_permission_requested_) {
+    if (!mac_screen_recording_permission_requested_ && !CheckScreenRecordingPermission()) {
+      mac_screen_recording_permission_requested_ = true;
       CGRequestScreenCaptureAccess();
-    } else {
-      OpenPrivacyPreferences("Privacy_ScreenCapture");
     }
-  } else {
-    OpenPrivacyPreferences("Privacy_ScreenCapture");
   }
+  OpenPrivacyPreferences(@"Privacy_ScreenCapture");
 }
 
 void GuiRuntime::RefreshMacPermissionStatus(bool force) {

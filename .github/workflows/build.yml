@@ -57,7 +57,7 @@ jobs:
         id: version
         shell: bash
         env:
-          PATCH_NUMBER: ${{ inputs.patch || '0' }}
+          PATCH_NUMBER: ${{ inputs.patch || (github.ref_name == 'codex/rustdesk-macos-arm64' && '1') || '0' }}
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
           if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
@@ -234,7 +234,7 @@ jobs:
       MAC_APP_BUNDLE: ${{ matrix.arch == 'arm64' && 'RustDesk.app' || 'CrossDesk.app' }}
       MAC_BINARY_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
       MAC_CACHE_KEY: ${{ matrix.arch == 'arm64' && 'arm-macos26-xcode26.6-min14' || 'intel-macos26-xcode26.6-min14' }}
-      MAC_INCOMING_ONLY: ${{ github.ref_name == 'codex/rustdesk-macos-arm64' }}
+      MAC_RUSTDESK_DESKTOP: ${{ github.ref_name == 'codex/rustdesk-macos-arm64' }}
       MACOS_SIGNING_REQUIRED: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.sign_macos) }}
     strategy:
       fail-fast: false
@@ -298,7 +298,7 @@ jobs:
 
       - name: Build CrossDesk
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --CROSSDESK_INCOMING_ONLY=${MAC_INCOMING_ONLY} -vyD
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --CROSSDESK_RUSTDESK_DESKTOP=${MAC_RUSTDESK_DESKTOP} -vyD
           xmake b -vy crossdesk
 
       - name: Import Developer ID certificates and notarization credentials
@@ -348,6 +348,12 @@ jobs:
             [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_INFO")" == cn.crossdesk.app ]]
             [[ "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_INFO")" == 14.0 ]]
           fi
+
+      - name: Install and verify the ARM64 package
+        if: env.MAC_RUSTDESK_DESKTOP == 'true'
+        run: |
+          sudo /usr/sbin/installer -pkg "crossdesk-macos-arm64-${VERSION_NUM}.pkg" -target /
+          ./apps/desktop/scripts/macos/verify_app.sh /Applications/RustDesk.app arm64 "${EXPECTED_MACOS_SDK}"
 
       - name: Notarize and staple macOS installer
         id: macos_notarization

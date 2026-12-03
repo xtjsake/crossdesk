@@ -11,6 +11,8 @@ export component GroupFilter inherits FlatSurface {
     // An embedded picker shares its enclosing field's outline and focus state.
     in property <bool> embedded: false;
     in property <bool> show-indicator: true;
+    in property <string> trigger-icon;
+    in property <string> trigger-label;
     in property <length> popup-min-width: 0px;
     in property <length> text-size: 12px;
     in property <int> text-weight: 400;
@@ -55,6 +57,7 @@ export component GroupFilter inherits FlatSurface {
     animate background, outline-color { duration: 100ms; easing: ease-out; }
     forward-focus: trigger-focus;
     accessible-role: combobox;
+    accessible-label: root.trigger-label;
     accessible-enabled: root.enabled;
     accessible-expandable: true;
     accessible-expanded: popup.is-open;
@@ -120,7 +123,13 @@ export component GroupFilter inherits FlatSurface {
         }
         return reject;
     }
-    Text {
+    if root.trigger-icon != "": Text {
+        text: root.trigger-icon; color: root.enabled ? root.text-color : #777981;
+        font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: root.text-size;
+        horizontal-alignment: center; vertical-alignment: center;
+        accessible-role: none;
+    }
+    if root.trigger-icon == "": Text {
         x: root.embedded ? 8px : 10px;
         width: parent.width - (root.show-indicator
             ? (root.embedded ? 26px : 36px) : (root.embedded ? 16px : 20px));

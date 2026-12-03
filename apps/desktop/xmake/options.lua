@@ -28,6 +28,12 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
     option_end()
 
+    option("CROSSDESK_RUSTDESK_DESKTOP")
+        set_default(false)
+        set_showmenu(true)
+        set_description("Show the RustDesk-style desktop and connection history")
+    option_end()
+
     option("CROSSDESK_INCOMING_ONLY")
         set_default(false)
         set_showmenu(true)
@@ -50,6 +56,9 @@ function setup_options_and_dependencies(enable_dependencies)
     -- add_cxxflags("/W4", "/WX")
 
     add_defines("UNICODE")
+    if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) then
+        add_defines("CROSSDESK_RUSTDESK_DESKTOP=1")
+    end
     if is_config("CROSSDESK_INCOMING_ONLY", true) then
         add_defines("CROSSDESK_INCOMING_ONLY=1")
     end

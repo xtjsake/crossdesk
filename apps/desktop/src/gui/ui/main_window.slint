@@ -25,6 +25,7 @@ import "../assets/fonts/message_spacing.ttf";
 
 export struct RecentConnection {
     remote-id: string,
+    formatted-id: string,
     display-name: string,
     host-name: string,
     group-names: string,
@@ -90,6 +91,17 @@ component ModeSwitch inherits WorkbenchButton {
         vertical-alignment: center;
         accessible-role: none;
         animate color { duration: 180ms; }
+    }
+}
+
+component RustDeskHistoryButton inherits WorkbenchButton {
+    in property <bool> selected: false;
+    width: 36px; height: 36px; quiet: true; icon-size: 20px;
+    icon-color: root.selected ? #ffffff : #bfc0c2;
+    hover-background: #27282e; pressed-background: #313239;
+    if root.selected: Rectangle {
+        x: 2px; y: parent.height - 2px; width: parent.width - 4px;
+        height: 2px; background: #ffffff;
     }
 }
 
@@ -463,11 +475,11 @@ export component MainWindow inherits Window {
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
     min-width: root.minimum-window-width;
-    max-width: root.gallery-mode ? 16384px : root.minimum-window-width;
+    max-width: root.gallery-mode || root.rustdesk-desktop ? 16384px : root.minimum-window-width;
     min-height: root.minimum-window-height;
-    max-height: root.gallery-mode ? 16384px : root.minimum-window-height;
+    max-height: root.gallery-mode || root.rustdesk-desktop ? 16384px : root.minimum-window-height;
     no-frame: root.custom-titlebar;
-    background: root.wayland-titlebar ? transparent : root.incoming-only ? #232429 : white;
+    background: root.wayland-titlebar ? transparent : root.styled-desktop ? #232429 : white;
     default-font-size: ImGuiFontStyle.base;
 
     // Fixed role for this window instance; opening DeskHub creates another window.
@@ -571,6 +583,12 @@ export component MainWindow inherits Window {
     private property <length> titlebar-height:
         root.custom-titlebar && !root.gallery-fullscreen ? (root.wayland-titlebar ? 32px : 31px) : 0px;
     in property <bool> incoming-only: false;
+    in property <bool> rustdesk-desktop: false;
+    private property <bool> styled-desktop: !root.gallery-mode && (root.incoming-only || root.rustdesk-desktop);
+    private property <length> rustdesk-sidebar-width: 200px;
+    private property <bool> rustdesk-history-list: false;
+    private property <bool> rustdesk-search-open: false;
+    in-out property <string> recent-search: "";
     private property <bool> incoming-network-open: false;
     private property <bool> incoming-dialog-open:
         root.incoming-network-open || root.controller-panel-open
@@ -581,11 +599,12 @@ export component MainWindow inherits Window {
     changed incoming-dialog-open => {
         if root.incoming-only { root.incoming-layout-changed(); }
     }
-    private property <length> status-height: root.incoming-only ? 42px : 28px;
+    private property <length> status-height: root.styled-desktop ? 42px : 28px;
     out property <length> minimum-window-width:
-        !root.incoming-only ? 640px : root.incoming-dialog-open ? 460px : 226px;
+        root.rustdesk-desktop ? 800px : !root.incoming-only ? 640px : root.incoming-dialog-open ? 460px : 226px;
     out property <length> minimum-window-height:
         (root.incoming-only ? (root.incoming-dialog-open ? 472px : 304px) + config-notice.height
+          : root.rustdesk-desktop ? 626px + config-notice.height
           : root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
     private property <length> wayland-corner-radius: 12px;
     in property <[ControllerEntry]> controllers;
@@ -817,8 +836,11 @@ export component MainWindow inherits Window {
         root.recent-tooltip-id = "";
         recent-scroll.viewport-x = 0px;
     }
-    out property <length> recent-preview-width: max(1px, (recent-scroll.width - 24px) / 3);
-    out property <length> recent-preview-height: 80px;
+    out property <length> recent-preview-width: root.rustdesk-desktop
+        ? min(220px, max(1px, (recent-scroll.width - 12px) / 2))
+        : max(1px, (recent-scroll.width - 24px) / 3);
+    out property <length> recent-preview-height: root.rustdesk-desktop
+        ? (root.rustdesk-history-list ? 28px : 108px) : 80px;
     in property <[string]> recent-groups: [GalleryStrings.texts[57], GalleryStrings.texts[31]];
     in-out property <int> recent-group-index: 0;
     callback recent-group-selected(int);
@@ -1026,6 +1048,7 @@ export component MainWindow inherits Window {
     callback request-accessibility-permission;
     callback install-virtual-microphone;
     callback open-permissions;
+    callback reveal-permission-application;
     callback dismiss-permissions;
     callback retry-permission-migration;
     callback install-portable-service;
@@ -1469,7 +1492,7 @@ export component MainWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: root.incoming-only ? #232429 : root.gallery-mode ? white : WorkbenchStyle.canvas;
+        background: root.styled-desktop ? #232429 : root.gallery-mode ? white : WorkbenchStyle.canvas;
         border-width: 0px;
         border-radius: 0px;
 
@@ -1535,7 +1558,16 @@ export component MainWindow inherits Window {
             z: 7;
         }
 
-        if !root.gallery-mode && !root.incoming-only: Rectangle {
+        if root.rustdesk-desktop: Rectangle {
+            x: root.rustdesk-sidebar-width; y: 26px;
+            width: parent.width - self.x; height: parent.height - self.y;
+            background: #18191f;
+            Rectangle { x: 0px; width: 1px; height: parent.height; background: #33343b; }
+        }
+        if root.styled-desktop: Rectangle {
+            x: 0px; y: 26px; width: parent.width; height: 1px; background: #33343b;
+        }
+        if !root.gallery-mode && !root.styled-desktop: Rectangle {
             x: 0px; y: 0px; width: parent.width; height: 40px;
             background: WorkbenchStyle.surface;
             Image {
@@ -1558,7 +1590,7 @@ export component MainWindow inherits Window {
         }
 
         connection-mode-switch := ModeSwitch {
-            visible: !root.gallery-mode && !root.incoming-only && root.ip-direct-enabled && !root.id-connections-blocked;
+            visible: !root.gallery-mode && !root.styled-desktop && root.ip-direct-enabled && !root.id-connections-blocked;
             x: 128px; y: 6px;
             enabled: !root.connection-pending && !root.lan-connecting;
             checked: root.lan-mode;
@@ -1570,7 +1602,7 @@ export component MainWindow inherits Window {
             toggled(lan) => { root.select-connection-mode(lan); }
         }
         open-gallery-button := WorkbenchButton {
-            visible: !root.gallery-mode && !root.incoming-only;
+            visible: !root.gallery-mode && !root.styled-desktop;
             x: connection-mode-switch.visible ? connection-mode-switch.x + connection-mode-switch.width + 8px : 128px;
             y: connection-mode-switch.y;
             width: 80px; height: 28px;
@@ -1613,19 +1645,27 @@ export component MainWindow inherits Window {
         }
         menu-button := WorkbenchButton {
             visible: !root.gallery-mode;
-            x: parent.width - (root.incoming-only ? 32px : 56px);
-            y: root.incoming-only ? 1px : open-gallery-button.y;
-            width: root.incoming-only ? 28px : 36px;
-            height: root.incoming-only ? 24px : 28px;
-            quiet: root.incoming-only;
-            normal-background: root.incoming-only ? transparent : white;
-            hover-background: root.incoming-only ? #303137 : ButtonStyle.hover;
-            pressed-background: root.incoming-only ? #35363d : ButtonStyle.pressed;
-            icon: FontAwesomeIcons.bars;
-            icon-color: root.incoming-only ? #f7f7f8 : ControlStyle.icon;
+            x: parent.width - (root.styled-desktop ? 32px : 56px);
+            y: root.styled-desktop ? 1px : open-gallery-button.y;
+            width: root.styled-desktop ? 28px : 36px;
+            height: root.styled-desktop ? 24px : 28px;
+            quiet: root.styled-desktop;
+            normal-background: root.styled-desktop ? transparent : white;
+            hover-background: root.styled-desktop ? #303137 : ButtonStyle.hover;
+            pressed-background: root.styled-desktop ? #35363d : ButtonStyle.pressed;
+            icon: root.styled-desktop ? "" : FontAwesomeIcons.bars;
+            icon-color: root.styled-desktop ? #f7f7f8 : ControlStyle.icon;
             tooltip: GalleryStrings.texts[68];
             z: 8;
             clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
+            if root.styled-desktop: Rectangle {
+                x: (parent.width - 10px) / 2; y: (parent.height - 8px) / 2;
+                width: 10px; height: 8px;
+                for line in 3: Rectangle {
+                    x: 0px; y: line * 3.5px; width: parent.width; height: 1px;
+                    background: #f7f7f8; border-radius: 0.5px;
+                }
+            }
         }
         if !root.gallery-mode && root.announcement-unread > 0: FlatSurface {
             x: menu-button.x + menu-button.width - self.width + 4px;
@@ -1654,11 +1694,9 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.incoming-only && !root.incoming-network-open: Rectangle {
-            x: 0px; y: 26px; width: parent.width;
+        if root.styled-desktop && !root.incoming-network-open: Rectangle {
+            x: 0px; y: 26px; width: root.rustdesk-desktop ? root.rustdesk-sidebar-width : parent.width;
             height: parent.height - self.y - root.status-height;
-
-            Rectangle { y: 0px; height: 1px; background: #33343b; }
 
             Text {
                 x: 20px; y: 13px; height: 28px;
@@ -1741,16 +1779,21 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            y: 0px; height: parent.height - 28px;
+            y: 0px; height: parent.height - root.status-height;
             visible: !root.gallery-mode && (!root.incoming-only || root.incoming-network-open);
         // Keep local credentials in a narrower column beside the connection form.
         Rectangle {
-            x: 20px; y: 48px; width: parent.width - 40px; height: 208px;
+            private property <bool> remote-card-only: root.rustdesk-desktop && !root.incoming-network-open;
+            x: self.remote-card-only ? root.rustdesk-sidebar-width + 12px : 20px;
+            y: self.remote-card-only ? 49px : 48px;
+            width: self.remote-card-only ? min(360px, parent.width - self.x - 12px) : parent.width - 40px;
+            height: self.remote-card-only ? 174px : 208px;
             // Button tooltips extend below these cards into the recent section.
             z: 1;
             local-card := WorkbenchCard {
+                visible: !root.rustdesk-desktop || root.incoming-network-open;
                 x: 0px; y: 0px;
-                width: root.incoming-only ? parent.width : (parent.width - 16px) * 0.46;
+                width: root.styled-desktop ? parent.width : (parent.width - 16px) * 0.46;
                 height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
@@ -2011,28 +2054,59 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-            WorkbenchCard {
-                visible: !root.incoming-only;
-                x: min(parent.width, local-card.width + 16px); y: 0px; width: parent.width - self.x; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
-                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
-                Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
+            remote-card := WorkbenchCard {
+                visible: !root.incoming-only && !root.incoming-network-open;
+                x: root.rustdesk-desktop ? 0px : min(parent.width, local-card.width + 16px);
+                y: 0px; width: parent.width - self.x; height: parent.height;
+                background: root.rustdesk-desktop ? #18191f : WorkbenchStyle.surface;
+                border-radius: root.rustdesk-desktop ? 12px : UiRadius.surface;
+                outline-color: root.rustdesk-desktop ? #282930 : UiSurface.edge;
+                remote-heading := Text {
+                    x: root.rustdesk-desktop ? 21px : 16px;
+                    y: root.rustdesk-desktop ? 22px : 14px;
+                    width: min(self.preferred-width, parent.width - 58px);
+                    height: 24px; overflow: elide;
+                    text: root.rustdesk-desktop ? GalleryStrings.tr("控制远程桌面", "Control Remote Desktop", "Управление рабочим столом") : UiStrings.remote-desktop;
+                    font-size: root.rustdesk-desktop ? 19px : 16px;
+                    font-weight: root.rustdesk-desktop ? 700 : 600;
+                    color: root.rustdesk-desktop ? #f8f8fa : WorkbenchStyle.text;
+                }
+                if root.rustdesk-desktop: WorkbenchButton {
+                    x: remote-heading.x + remote-heading.width + 4px; y: 23px;
+                    width: 20px; height: 21px; quiet: true;
+                    icon: "\u{f059}"; icon-color: #96979a;
+                    tooltip: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84];
+                    hover-background: #303137; pressed-background: #35363d;
+                    clicked => { remote-id-editor.focus(); }
+                }
+                if !root.rustdesk-desktop: Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
+                if !root.rustdesk-desktop: Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
                 FlatSurface {
-                    x: 16px; y: 90px; width: parent.width - 32px; height: 40px;
-                    background: remote-id-editor.has-focus ? ControlStyle.input-focused : ControlStyle.input-surface;
-                    border-radius: UiRadius.control;
-                    outline-color: root.connection-input-error != "" ? UiSurface.error : remote-id-editor.has-focus ? UiSurface.focus : UiSurface.edge;
+                    x: root.rustdesk-desktop ? 21px : 16px;
+                    y: root.rustdesk-desktop ? 58px : 90px; width: parent.width - 2 * self.x;
+                    height: root.rustdesk-desktop ? 51px : 40px;
+                    background: root.rustdesk-desktop ? #18191f : remote-id-editor.has-focus ? ControlStyle.input-focused : ControlStyle.input-surface;
+                    border-radius: root.rustdesk-desktop ? 8px : UiRadius.control;
+                    outline-color: root.connection-input-error != "" ? UiSurface.error
+                        : root.rustdesk-desktop ? (remote-id-editor.has-focus ? #a7a8ad : #737478)
+                        : remote-id-editor.has-focus ? UiSurface.focus : UiSurface.edge;
                     outline-focused: remote-id-editor.has-focus || root.connection-input-error != "";
                     animate outline-color { duration: 120ms; }
                     if root.remote-id-input == "": Text {
                         x: 12px; width: parent.width - 24px; height: parent.height;
                         text: root.lan-mode ? "home.example.net:52888" : GalleryStrings.texts[86];
-                        font-size: 13px; color: ControlStyle.input-placeholder; vertical-alignment: center;
+                        font-size: root.rustdesk-desktop ? 16px : 13px;
+                        color: root.rustdesk-desktop ? #96979f : ControlStyle.input-placeholder;
+                        vertical-alignment: center;
                     }
                     remote-id-editor := TextInput {
                         x: 12px; width: parent.width - 24px; height: parent.height;
-                        text <=> root.remote-id-input; font-size: root.lan-mode ? 18px : 24px; font-weight: 600; letter-spacing: root.lan-mode ? 0px : 1px;
-                        input-type: root.lan-mode ? InputType.text : InputType.number; color: WorkbenchStyle.text;
+                        text <=> root.remote-id-input;
+                        font-size: root.lan-mode ? 18px : root.rustdesk-desktop ? 22px : 24px;
+                        font-weight: root.rustdesk-desktop ? 500 : 600;
+                        letter-spacing: root.lan-mode || root.rustdesk-desktop ? 0px : 1px;
+                        input-type: root.lan-mode ? InputType.text : InputType.number;
+                        color: root.rustdesk-desktop ? #ffffff : WorkbenchStyle.text;
                         accessible-label: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
                         enabled: !root.connection-pending && !root.lan-connecting;
                         vertical-alignment: center;
@@ -2051,26 +2125,117 @@ export component MainWindow inherits Window {
                     }
                 }
                 Text {
-                    x: 16px; y: 133px; width: parent.width - 32px; height: 24px;
+                    x: root.rustdesk-desktop ? 21px : 16px;
+                    y: root.rustdesk-desktop ? 123px : 133px;
+                    width: parent.width - (root.rustdesk-desktop ? 139px : 32px); height: 24px;
                     text: root.connection-input-error != "" ? root.connection-input-error
                         : root.lan-mode ? GalleryStrings.texts[87] : "";
                     font-size: 11px; color: root.connection-input-error != "" ? #be3d42 : WorkbenchStyle.muted; wrap: word-wrap;
                 }
-                WorkbenchButton {
-                    x: 16px; y: 158px; width: parent.width - 32px; height: 36px;
+                connect-button := WorkbenchButton {
+                    x: root.rustdesk-desktop ? parent.width - self.width - (connection-options.visible ? 57px : 21px) : 16px;
+                    y: root.rustdesk-desktop ? 122px : 158px;
+                    width: root.rustdesk-desktop ? max(62px, connect-metrics.preferred-width + 24px) : parent.width - 32px;
+                    height: root.rustdesk-desktop ? 28px : 36px;
+                    border-radius: root.rustdesk-desktop ? 8px : UiRadius.control;
                     primary: true;
+                    text-size: root.rustdesk-desktop ? 15px : 13px;
                     text: root.connection-pending || root.lan-connecting ? GalleryStrings.texts[56] : UiStrings.connect;
                     enabled: !root.connection-pending && !root.lan-connecting;
                     clicked => { root.submit-connection(); }
+                    connect-metrics := Text { visible: false; text: connect-button.text; font-size: 15px; }
+                }
+                connection-options := WorkbenchButton {
+                    visible: root.rustdesk-desktop && root.ip-direct-enabled && !root.id-connections-blocked;
+                    x: parent.width - 49px; y: 122px; width: 28px; height: 28px;
+                    border-radius: 8px;
+                    icon: FontAwesomeIcons.angle-down; icon-color: #ffffff;
+                    normal-background: #18191f; normal-outline-color: #393a40;
+                    hover-background: #303137; pressed-background: #35363d;
+                    tooltip: root.lan-mode ? GalleryStrings.texts[63] : GalleryStrings.texts[64];
+                    enabled: !root.connection-pending && !root.lan-connecting;
+                    clicked => { root.select-connection-mode(!root.lan-mode); }
                 }
             }
         }
 
         // Recent connections: previews, presence badges, and separate primary/overflow actions.
         recent-panel := TouchArea {
-            visible: !root.incoming-only;
-            y: 268px;
+            visible: !root.incoming-only && !root.incoming-network-open;
+            x: root.rustdesk-desktop ? root.rustdesk-sidebar-width + 12px : 0px;
+            y: root.rustdesk-desktop ? 242px : 268px;
+            width: parent.width - self.x - (root.rustdesk-desktop ? 12px : 0px);
             height: parent.height - self.y;
+            if root.rustdesk-desktop: Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: 1px; background: #282930;
+            }
+            if root.rustdesk-desktop: RustDeskHistoryButton {
+                x: 2px; y: 4px; icon: "\u{f017}";
+                selected: !root.lan-mode && !root.recent-incoming;
+                tooltip: UiStrings.recent-connections;
+                clicked => {
+                    if root.lan-mode && !root.id-connections-blocked { root.select-connection-mode(false); }
+                    root.select-history-direction(false);
+                }
+            }
+            if root.rustdesk-desktop: RustDeskHistoryButton {
+                x: 82px; y: 4px; icon: "\u{f14e}";
+                selected: root.lan-mode && !root.recent-incoming;
+                enabled: root.ip-direct-enabled;
+                tooltip: GalleryStrings.texts[66];
+                clicked => {
+                    if !root.lan-mode { root.select-connection-mode(true); }
+                    root.select-history-direction(false);
+                }
+            }
+            if root.rustdesk-desktop: RustDeskHistoryButton {
+                x: 122px; y: 4px; icon: "\u{f2b9}";
+                selected: root.recent-incoming;
+                tooltip: GalleryStrings.texts[242];
+                clicked => { root.select-history-direction(true); }
+            }
+            if root.rustdesk-desktop: RustDeskHistoryButton {
+                x: 162px; y: 4px; icon: "\u{f108}";
+                tooltip: GalleryStrings.texts[54];
+                clicked => { root.open-gallery(); }
+            }
+            if root.rustdesk-desktop: RustDeskHistoryButton {
+                x: parent.width - 101px; y: 4px; icon: "\u{f002}";
+                selected: root.rustdesk-search-open;
+                tooltip: GalleryStrings.tr("搜索设备", "Search devices", "Поиск устройств");
+                clicked => {
+                    root.rustdesk-search-open = !root.rustdesk-search-open;
+                    if !root.rustdesk-search-open { root.recent-search = ""; }
+                    else { rustdesk-search-text.focus(); }
+                }
+            }
+            if root.rustdesk-desktop: RustDeskHistoryButton {
+                x: parent.width - 60px; y: 4px; width: 30px; icon: "\u{f14a}"; icon-size: 17px;
+                tooltip: GalleryStrings.tr("在 DeskHub 中管理设备", "Manage devices in DeskHub", "Управление устройствами в DeskHub");
+                clicked => { root.open-gallery(); }
+            }
+            if root.rustdesk-desktop: RustDeskHistoryButton {
+                x: parent.width - 30px; y: 4px; width: 28px;
+                icon: root.rustdesk-history-list ? "\u{f03a}" : "\u{f00a}"; icon-size: 17px;
+                tooltip: GalleryStrings.tr("切换设备视图", "Switch device view", "Переключить вид устройств");
+                clicked => { root.rustdesk-history-list = !root.rustdesk-history-list; }
+            }
+            rustdesk-search-field := FlatSurface {
+                visible: root.rustdesk-desktop && root.rustdesk-search-open;
+                x: parent.width - 271px; y: 8px; width: 166px; height: 26px;
+                background: #18191f; outline-color: #75767c; border-radius: 6px;
+                if root.recent-search == "": Text {
+                    x: 8px; height: parent.height;
+                    text: GalleryStrings.tr("搜索设备", "Search devices", "Поиск устройств");
+                    color: #96979f; font-size: 12px; vertical-alignment: center;
+                }
+                rustdesk-search-text := TextInput {
+                    x: 8px; width: parent.width - 16px; height: parent.height;
+                    text <=> root.recent-search; color: white; vertical-alignment: center;
+                    accessible-label: GalleryStrings.tr("搜索设备", "Search devices", "Поиск устройств");
+                    font-size: 12px;
+                }
+            }
             // This observer survives model resets that destroy hovered cards
             // before their has-hover changed handler can dismiss the details.
             private property <bool> preview-hovered: root.window-active && self.has-hover
@@ -2088,12 +2253,14 @@ export component MainWindow inherits Window {
             }
 
             recent-heading := Text {
+                visible: !root.rustdesk-desktop;
                 x: 20px; y: 0px; height: 32px;
                 width: min(self.preferred-width, recent-group-filter.x - history-switch.width - self.x - 24px);
                 text: UiStrings.recent-connections; font-size: 15px; font-weight: 600;
                 color: WorkbenchStyle.text; vertical-alignment: center; overflow: elide;
             }
             history-switch := ModeSwitch {
+                visible: !root.rustdesk-desktop;
                 x: recent-heading.x + recent-heading.width + 12px;
                 y: (recent-heading.height - self.height) / 2;
                 width: 174px;
@@ -2105,9 +2272,18 @@ export component MainWindow inherits Window {
                 toggled(incoming) => { root.select-history-direction(incoming); }
             }
             recent-group-filter := GroupFilter {
-                visible: !root.lan-mode && !root.recent-incoming;
-                x: parent.width - self.width - 20px; y: 0px;
-                width: 155px; height: 32px;
+                visible: root.rustdesk-desktop || (!root.lan-mode && !root.recent-incoming);
+                enabled: !root.lan-mode && !root.recent-incoming;
+                x: root.rustdesk-desktop ? 42px : parent.width - self.width - 20px;
+                y: root.rustdesk-desktop ? 4px : 0px;
+                width: root.rustdesk-desktop ? 36px : 155px; height: root.rustdesk-desktop ? 36px : 32px;
+                embedded: root.rustdesk-desktop;
+                show-indicator: !root.rustdesk-desktop;
+                popup-min-width: 155px;
+                trigger-icon: root.rustdesk-desktop ? "\u{f005}" : "";
+                trigger-label: root.rustdesk-desktop ? GalleryStrings.texts[30] : "";
+                text-size: root.rustdesk-desktop ? 20px : 12px;
+                text-color: root.rustdesk-desktop ? #bfc0c2 : #30343b;
                 normal-background: white;
                 normal-outline-color: UiSurface.edge;
                 hover-outline-color: UiSurface.hover;
@@ -2122,18 +2298,24 @@ export component MainWindow inherits Window {
             }
 
             recent-list := FlatSurface {
-                x: 20px;
-                y: 36px;
-                width: parent.width - 40px;
-                height: 142px;
-                // A light flat surface groups the cards and their scrollbar.
-                background: root.recent-connections.length > 0 ? #f5f7fb : transparent;
-                outline-enabled: root.recent-connections.length > 0;
+                x: root.rustdesk-desktop ? 0px : 20px;
+                y: root.rustdesk-desktop ? 52px : 36px;
+                width: parent.width - 2 * self.x;
+                height: root.rustdesk-desktop ? parent.height - self.y - 12px : 142px;
+                background: root.rustdesk-desktop ? #18191f : root.recent-connections.length > 0 ? #f5f7fb : transparent;
+                outline-enabled: !root.rustdesk-desktop && root.recent-connections.length > 0;
                 outline-color: UiSurface.edge;
                 border-radius: UiRadius.surface;
                 clip: true;
 
-                if root.recent-connections.length == 0: WorkbenchCard {
+                if root.rustdesk-desktop && root.recent-connections.length == 0: Text {
+                    x: 0px; y: 30px; width: parent.width;
+                    text: root.recent-search != ""
+                        ? GalleryStrings.tr("没有匹配的设备", "No matching devices", "Нет подходящих устройств")
+                        : root.recent-incoming ? GalleryStrings.texts[246] : GalleryStrings.texts[89];
+                    color: #9a9ba1; font-size: 13px; horizontal-alignment: center;
+                }
+                if !root.rustdesk-desktop && root.recent-connections.length == 0: WorkbenchCard {
                     x: 0px; y: 6px; width: parent.width; height: 124px;
                     Rectangle {
                         x: 20px; y: 38px; width: 48px; height: 48px;
@@ -2159,23 +2341,33 @@ export component MainWindow inherits Window {
                 }
                 recent-scroll := ScrollView {
                     visible: root.recent-connections.length > 0;
-                    x: 6px; y: 5px;
-                    width: parent.width - 12px;
-                    height: parent.height - 6px;
+                    x: root.rustdesk-desktop ? 0px : 6px; y: root.rustdesk-desktop ? 0px : 5px;
+                    width: parent.width - 2 * self.x;
+                    height: parent.height - (root.rustdesk-desktop ? 0px : 6px);
+                    viewport-width: max(self.visible-width, recent-grid.width);
+                    viewport-height: max(self.visible-height, recent-grid.height);
+                    horizontal-scrollbar-policy: root.rustdesk-desktop ? always-off : as-needed;
+                    vertical-scrollbar-policy: root.rustdesk-desktop ? as-needed : always-off;
                     horizontal-stretch: 1;
                     changed viewport-x => {
                         root.recent-tooltip-visible = false;
                         root.copy-feedback = CopyFeedback.idle;
                     }
 
-                HorizontalLayout {
-                    padding: 0px;
-                    padding-bottom: 10px;
-                    spacing: 12px;
-                    alignment: start;
+                recent-grid := Rectangle {
+                    x: 0px; y: 0px;
+                    private property <int> columns: root.rustdesk-history-list ? 1 : 2;
+                    private property <length> row-height: root.recent-preview-height + 32px;
+                    width: root.rustdesk-desktop ? recent-scroll.visible-width
+                        : max(0px, root.recent-connections.length * (root.recent-preview-width + 12px) - 12px);
+                    height: root.rustdesk-desktop
+                        ? floor((root.recent-connections.length + self.columns - 1) / self.columns) * (self.row-height + 12px)
+                        : 136px;
                     for connection[index] in root.recent-connections: connection-card := Rectangle {
-                        width: root.recent-preview-width;
-                        height: 126px;
+                        x: (root.rustdesk-desktop ? mod(index, recent-grid.columns) : index) * (self.width + 12px);
+                        y: root.rustdesk-desktop ? floor(index / recent-grid.columns) * (self.height + 12px) : 0px;
+                        width: root.rustdesk-desktop && root.rustdesk-history-list ? parent.width : root.recent-preview-width;
+                        height: root.rustdesk-desktop ? recent-grid.row-height : 126px;
                         background: transparent;
                         private property <bool> available: connection.lan || connection.online || connection.connected;
                         private property <string> source: connection.incoming ? connection.source
@@ -2198,9 +2390,9 @@ export component MainWindow inherits Window {
 
                         Rectangle {
                             width: connection-card.content-width;
-                            height: 124px;
-                            border-radius: UiRadius.surface;
-                            background: white;
+                            height: root.rustdesk-desktop ? parent.height : 124px;
+                            border-radius: root.rustdesk-desktop ? 14px : UiRadius.surface;
+                            background: root.rustdesk-desktop ? #232429 : white;
                             clip: true;
 
                             Rectangle {
@@ -2208,12 +2400,41 @@ export component MainWindow inherits Window {
                                 y: 0px;
                                 width: parent.width;
                                 height: root.recent-preview-height;
-                                background: !connection.incoming && !connection-card.available ? DeviceCardStyle.offline-preview :
+                                background: root.rustdesk-desktop ?
+                                    (connection.platform == "windows" ? (mod(index, 2) == 0 ? #740e87 : #68196e) :
+                                     connection.platform == "macos" || connection.platform == "ios" ?
+                                        (mod(index, 2) == 0 ? #343255 : #4f356f) :
+                                     connection.platform == "linux" ? #493f64 : #405369)
+                                    : !connection.incoming && !connection-card.available ? DeviceCardStyle.offline-preview :
                                     connection.platform == "windows" ? #296ebc :
                                     connection.platform == "macos" ? #7d57b9 :
                                     connection.platform == "linux" ? #ad591a :
                                     connection.platform == "ios" ? #19786f : #667282;
-                                if connection.has-thumbnail: Image {
+                                if root.rustdesk-desktop && (!connection.has-thumbnail || root.rustdesk-history-list) && (
+                                    connection.platform == "windows" || connection.platform == "macos" ||
+                                    connection.platform == "ios" || connection.platform == "linux" ||
+                                    connection.platform == "android"): Image {
+                                    x: root.rustdesk-history-list ? 14px : (parent.width - self.width) / 2;
+                                    y: root.rustdesk-history-list ? 3px : 11px;
+                                    width: root.rustdesk-history-list ? 22px : 64px;
+                                    height: self.width;
+                                    source: connection.platform == "windows" ? @image-url("icons/rustdesk-platform-win.svg") :
+                                        connection.platform == "macos" || connection.platform == "ios" ? @image-url("icons/rustdesk-platform-mac.svg") :
+                                        connection.platform == "linux" ? @image-url("icons/rustdesk-platform-linux.svg") :
+                                        @image-url("icons/rustdesk-platform-android.svg");
+                                    image-fit: contain;
+                                }
+                                if root.rustdesk-desktop: Text {
+                                    x: root.rustdesk-history-list ? 48px : 10px;
+                                    y: root.rustdesk-history-list ? 0px : 72px;
+                                    width: parent.width - self.x - 10px;
+                                    height: root.rustdesk-history-list ? parent.height : 23px;
+                                    text: connection.host-name != "" ? connection.host-name : connection.display-name;
+                                    color: #c5c3cf; font-size: 12px; font-weight: 500;
+                                    horizontal-alignment: root.rustdesk-history-list ? left : center;
+                                    vertical-alignment: center; overflow: elide;
+                                }
+                                if connection.has-thumbnail && (!root.rustdesk-desktop || !root.rustdesk-history-list): Image {
                                     width: parent.width;
                                     height: parent.height;
                                     source: connection.thumbnail;
@@ -2221,7 +2442,7 @@ export component MainWindow inherits Window {
                                     // Keep the saved preview recognizable under the offline gray.
                                     opacity: connection-card.available ? 1 : 0.16;
                                 }
-                                if !connection.has-thumbnail: Text {
+                                if !root.rustdesk-desktop && !connection.has-thumbnail: Text {
                                     x: 8px;
                                     y: connection.incoming ? 19px : 0px;
                                     width: parent.width - 16px;
@@ -2239,13 +2460,13 @@ export component MainWindow inherits Window {
                                     vertical-alignment: center;
                                     overflow: elide;
                                 }
-                                if connection.incoming && connection.last-connected != "": Text {
+                                if !root.rustdesk-desktop && connection.incoming && connection.last-connected != "": Text {
                                     x: 8px; y: 47px; width: parent.width - 16px; height: 20px;
                                     text: connection.last-connected;
                                     color: white; font-size: 11px; horizontal-alignment: center;
                                     vertical-alignment: center; overflow: elide;
                                 }
-                                if !connection.incoming: Rectangle {
+                                if !root.rustdesk-desktop && !connection.incoming: Rectangle {
                                     x: 8px; y: 8px;
                                     width: presence-label.preferred-width + 24px; height: 20px;
                                     background: #fffffff0; border-radius: self.height / 2;
@@ -2264,20 +2485,30 @@ export component MainWindow inherits Window {
                             }
                             Rectangle {
                                 x: 0px;
-                                y: 80px;
+                                y: root.recent-preview-height;
                                 width: parent.width;
-                                height: 44px;
-                                background: white;
-                                SurfaceSeparator { x: 0px; y: 0px; width: parent.width; height: 1px; outline-color: UiSurface.separator; }
+                                height: root.rustdesk-desktop ? 32px : 44px;
+                                background: root.rustdesk-desktop ? #232429 : white;
+                                if root.rustdesk-desktop: Rectangle {
+                                    x: 12px; y: 13px; width: 6px; height: 6px; border-radius: 3px;
+                                    background: connection-card.available ? #30ba8c : #f28a44;
+                                }
+                                if !root.rustdesk-desktop: SurfaceSeparator { x: 0px; y: 0px; width: parent.width; height: 1px; outline-color: UiSurface.separator; }
                                 Text {
-                                    x: 12px; y: 5px; height: 19px;
+                                    x: root.rustdesk-desktop ? 26px : 12px;
+                                    y: root.rustdesk-desktop ? 0px : 5px;
+                                    height: root.rustdesk-desktop ? parent.height : 19px;
                                     width: parent.width - (connection.incoming ? 24px : 56px);
-                                    text: connection.display-name;
-                                    color: WorkbenchStyle.text;
-                                    font-size: 13px; font-weight: 600;
+                                    text: root.rustdesk-desktop
+                                        ? (connection.incoming || connection.lan ? connection-card.source
+                                           : (connection.display-name != connection.host-name && connection.display-name != connection.remote-id
+                                              ? connection.display-name : connection.formatted-id != "" ? connection.formatted-id : connection.remote-id))
+                                        : connection.display-name;
+                                    color: root.rustdesk-desktop ? #ffffff : WorkbenchStyle.text;
+                                    font-size: root.rustdesk-desktop ? 14px : 13px; font-weight: 600;
                                     overflow: elide; vertical-alignment: center;
                                 }
-                                Text {
+                                if !root.rustdesk-desktop: Text {
                                     x: 12px; y: 24px; height: 16px; width: parent.width - (connection.incoming ? 24px : 56px);
                                     text: connection-card.source; font-size: 11px; color: WorkbenchStyle.muted;
                                     overflow: elide;
@@ -2297,17 +2528,17 @@ export component MainWindow inherits Window {
                         }
                         card-touch := TouchArea {
                             width: connection-card.content-width;
-                            height: 124px;
+                            height: root.rustdesk-desktop ? parent.height : 124px;
                             mouse-cursor: connection.incoming ? default : pointer;
                             clicked => { connection-card.connect(); }
                             image-touch := TouchArea {
                                 x: 0px; y: 0px;
                                 width: parent.width;
-                                height: 80px;
+                                height: root.recent-preview-height;
                                 mouse-cursor: card-touch.mouse-cursor;
                                 clicked => { connection-card.connect(); }
                                 function show-details() {
-                                    if !root.window-active || !self.has-hover { return; }
+                                    if root.rustdesk-desktop || !root.window-active || !self.has-hover { return; }
                                     // Leave the menu trigger and its popup free of device details.
                                     if card-menu.menu-open || (self.mouse-x >= card-menu.x - 4px
                                         && self.mouse-y <= card-menu.y + card-menu.height + 4px) {
@@ -2338,9 +2569,12 @@ export component MainWindow inherits Window {
                                 changed mouse-y => { self.show-details(); }
                             }
                             card-menu := GalleryMenuButton {
-                                x: parent.width - self.width - 8px; y: 8px;
+                                x: parent.width - self.width - (root.rustdesk-desktop ? 14px : 8px);
+                                y: root.rustdesk-desktop ? root.recent-preview-height + 4px : 8px;
                                 width: 24px; height: 24px;
                                 compact-trigger: true;
+                                dark-trigger: root.rustdesk-desktop;
+                                opens-up: root.rustdesk-desktop;
                                 compact-menu: true;
                                 enabled: !root.gallery-mode;
                                 text: GalleryStrings.texts[94];
@@ -2375,8 +2609,9 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            if !connection.incoming: WorkbenchButton {
-                                x: parent.width - self.width - 8px; y: 88px;
+                            if !connection.incoming && (!root.rustdesk-desktop || connection.connected): WorkbenchButton {
+                                x: parent.width - self.width - (root.rustdesk-desktop ? 44px : 8px);
+                                y: root.rustdesk-desktop ? root.recent-preview-height + 2px : 88px;
                                 width: 28px; height: 28px;
                                 soft: true;
                                 primary: !connection.connected;
@@ -2396,7 +2631,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        FlatSurface {
+                        if !root.rustdesk-desktop: FlatSurface {
                             width: parent.width; height: 124px;
                              border-radius: UiRadius.surface;
                             outline-color: card-touch.has-hover || card-menu.menu-open ? UiSurface.hover : UiSurface.edge;
@@ -2491,33 +2726,40 @@ export component MainWindow inherits Window {
         }
         // Show availability for the selected connection mode.
         if !root.gallery-mode: status-bar := Rectangle {
+            private property <bool> permissions-pending: root.styled-desktop
+                && root.mac-permission-settings-visible
+                && (!root.accessibility-granted || !root.screen-recording-granted);
             private property <bool> online: root.host-presence == HostPresence.unused
                 ? root.signal-connected : root.host-presence == HostPresence.online;
             private property <bool> show-version: root.lan-mode || (self.online && !root.signal-tls-error);
+            x: root.rustdesk-desktop ? root.rustdesk-sidebar-width : 0px;
             y: parent.height - root.status-height;
-            height: root.status-height;
-            background: root.incoming-only ? #18191f : white;
+            width: parent.width - self.x; height: root.status-height;
+            background: root.styled-desktop ? #18191f : white;
             SurfaceSeparator {
                 y: 0px;
                 height: 1px;
-                outline-color: root.incoming-only ? #303137 : UiSurface.separator;
+                outline-color: root.styled-desktop ? #303137 : UiSurface.separator;
             }
             Rectangle {
-                x: root.incoming-only ? 14px : 20px; y: (parent.height - self.height) / 2;
-                width: root.incoming-only ? 8px : 6px; height: self.width; border-radius: self.width / 2;
-                background: root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? #d6932b : #d65252;
+                x: root.styled-desktop ? 14px : 20px; y: (parent.height - self.height) / 2;
+                width: root.styled-desktop ? 8px : 6px; height: self.width; border-radius: self.width / 2;
+                background: status-bar.permissions-pending ? #d94b60
+                    : root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? #d6932b : #d65252;
             }
             HorizontalLayout {
                 y: (parent.height - self.height) / 2;
                 height: self.preferred-height;
-                padding-left: root.incoming-only ? 29px : 34px;
-                padding-right: root.incoming-only ? 12px : 20px;
+                padding-left: root.styled-desktop ? 36px : 34px;
+                padding-right: root.styled-desktop ? 12px : 20px;
                 spacing: 8px;
                 Text {
                     min-width: 0px;
                     horizontal-stretch: 1;
                     overflow: elide;
-                    text: (root.ip-only-status == "" ? "" : root.ip-only-status + " · ") + (root.lan-mode ? (root.lan-message != "" ? LanStrings.error-message(root.lan-message) : root.lan-listener-error != "" ? (root.lan-listener-address == "" ? "" : root.lan-listener-address + " · ") + LanStrings.error-message(root.lan-listener-error) : root.lan-listening ? GalleryStrings.texts[97] : root.lan-password-pending ? GalleryStrings.texts[98] : GalleryStrings.texts[99])
+                    text: status-bar.permissions-pending ? GalleryStrings.tr("需要授予远程控制权限",
+                        "Remote control permissions required", "Требуется разрешение на управление")
+                        : (root.ip-only-status == "" ? "" : root.ip-only-status + " · ") + (root.lan-mode ? (root.lan-message != "" ? LanStrings.error-message(root.lan-message) : root.lan-listener-error != "" ? (root.lan-listener-address == "" ? "" : root.lan-listener-address + " · ") + LanStrings.error-message(root.lan-listener-error) : root.lan-listening ? GalleryStrings.texts[97] : root.lan-password-pending ? GalleryStrings.texts[98] : GalleryStrings.texts[99])
                           : root.signal-tls-error ? UiStrings.tls-error
                           : root.identity-rejected ? UiStrings.identity-rejected
                           : root.host-presence == HostPresence.checking ? UiStrings.host-checking
@@ -2525,14 +2767,21 @@ export component MainWindow inherits Window {
                           : root.host-presence == HostPresence.offline ? UiStrings.host-offline
                           : root.signal-connected ? UiStrings.signal-connected
                           : root.signal-reconnecting ? UiStrings.signal-reconnecting
-                          : root.incoming-only ? GalleryStrings.tr("未就绪，请检查网络连接", "Not ready. Check network.", "Нет подключения. Проверьте сеть.")
+                          : root.styled-desktop ? GalleryStrings.tr("未就绪，请检查网络连接", "Not ready. Check network.", "Нет подключения. Проверьте сеть.")
                           : UiStrings.signal-disconnected);
-                    color: root.incoming-only ? #f7f7f8 : WorkbenchStyle.muted;
-                    font-size: root.incoming-only ? 13px : 11px;
-                    font-weight: root.incoming-only ? 600 : 400;
+                    color: root.styled-desktop ? #f7f7f8 : WorkbenchStyle.muted;
+                    font-size: root.styled-desktop ? 13px : 11px;
+                    font-weight: root.styled-desktop ? 600 : 400;
                     vertical-alignment: center;
                 }
-                if !root.incoming-only && status-bar.show-version && root.update-available: WorkbenchButton {
+                if root.rustdesk-desktop && status-bar.permissions-pending: WorkbenchButton {
+                    height: 28px; width: permission-link-label.preferred-width + 20px;
+                    quiet: true; text: UiStrings.system-permissions; text-color: #83b5ff;
+                    hover-background: #27282e; pressed-background: #313239;
+                    clicked => { root.open-permissions(); }
+                    permission-link-label := Text { visible: false; text: UiStrings.system-permissions; font-size: 13px; }
+                }
+                if !root.styled-desktop && status-bar.show-version && root.update-available: WorkbenchButton {
                     width: update-label-metrics.preferred-width + 20px;
                     height: 18px; border-radius: 9px;
                     text: UiStrings.new-version; text-size: 11px; text-color: #1d4ed8;
@@ -2545,12 +2794,12 @@ export component MainWindow inherits Window {
                         font-size: 11px; font-weight: 500;
                     }
                 }
-                if !root.incoming-only && status-bar.show-version: Text {
+                if !root.styled-desktop && status-bar.show-version: Text {
                     text: root.current-version;
                     horizontal-stretch: 0;
                     font-size: 11px; color: WorkbenchStyle.muted; vertical-alignment: center;
                 }
-                if !root.incoming-only && !root.lan-mode && !status-bar.online: WorkbenchButton {
+                if !root.styled-desktop && !root.lan-mode && !status-bar.online: WorkbenchButton {
                     width: max(64px, reconnect-label-metrics.preferred-width + 22px);
                     height: 22px;
                     text: UiStrings.signal-reconnect;
@@ -2726,17 +2975,17 @@ export component MainWindow inherits Window {
         application-menu-content := VerticalLayout {
             padding: 6px;
             spacing: 0px;
-            if root.incoming-only && root.ip-direct-enabled && !root.id-connections-blocked: WorkbenchButton {
+            if root.styled-desktop && root.ip-direct-enabled && !root.id-connections-blocked: WorkbenchButton {
                 height: 30px; quiet: true;
                 text: root.lan-mode ? GalleryStrings.texts[67] : GalleryStrings.texts[66];
                 clicked => { root.menu-open = false; root.select-connection-mode(!root.lan-mode); }
             }
-            if root.incoming-only && root.lan-mode: WorkbenchButton {
+            if root.styled-desktop && root.lan-mode: WorkbenchButton {
                 height: 30px; quiet: true;
                 text: GalleryStrings.tr("设置本机地址", "Configure local address", "Настроить локальный адрес");
                 clicked => { root.menu-open = false; root.incoming-network-open = true; }
             }
-            if root.incoming-only && root.active-password != "": WorkbenchButton {
+            if root.styled-desktop && root.active-password != "": WorkbenchButton {
                 height: 30px; quiet: true;
                 text: root.active-password-visible ? GalleryStrings.texts[80] : GalleryStrings.texts[81];
                 clicked => {
@@ -2745,13 +2994,17 @@ export component MainWindow inherits Window {
                     else { root.toggle-password-visibility(); }
                 }
             }
-            if root.incoming-only && !root.lan-mode && !root.signal-connected: WorkbenchButton {
+            if root.styled-desktop && !root.lan-mode && !root.signal-connected: WorkbenchButton {
                 height: 30px; quiet: true; text: UiStrings.signal-reconnect;
                 clicked => {
                     root.menu-open = false;
                     if root.identity-rejected { root.confirm-registration = true; }
                     else { root.signal-reconnect-requested(false); }
                 }
+            }
+            if root.styled-desktop && root.mac-permission-settings-visible: WorkbenchButton {
+                height: 30px; quiet: true; text: UiStrings.system-permissions;
+                clicked => { root.menu-open = false; root.open-permissions(); }
             }
             menu-settings := Rectangle {
                 height: 30px;
@@ -3498,8 +3751,18 @@ export component MainWindow inherits Window {
                                 font-size: 11px; color: WorkbenchStyle.muted; wrap: word-wrap;
                             }
                             if !root.accessibility-granted || !root.screen-recording-granted: Text {
-                                text: GalleryStrings.texts[112];
+                                text: root.styled-desktop
+                                    ? GalleryStrings.tr(
+                                        "目标应用为 /Applications/RustDesk.app。如果权限列表里只有旧条目，请移除旧条目，用 + 添加当前应用，然后重新打开。",
+                                        "Select /Applications/RustDesk.app. If macOS only lists an older copy, remove that entry, use + to add the installed app, and reopen it.",
+                                        "Выберите /Applications/RustDesk.app. Замените старую запись установленным приложением через + и запустите его снова.")
+                                    : GalleryStrings.texts[112];
                                 font-size: 11px; color: WorkbenchStyle.muted; wrap: word-wrap;
+                            }
+                            if root.styled-desktop && (!root.accessibility-granted || !root.screen-recording-granted): WorkbenchButton {
+                                height: 30px; quiet: true;
+                                text: GalleryStrings.tr("在访达中显示当前应用", "Show installed app in Finder", "Показать приложение в Finder");
+                                clicked => { root.reveal-permission-application(); }
                             }
                             HorizontalLayout {
                                 alignment: end; spacing: 8px;
