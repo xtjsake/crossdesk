@@ -1566,6 +1566,15 @@ void GuiApplication::InitializeUi() {
   slint::set_xdg_app_id("crossdesk");
 #endif
   ui_ = std::make_unique<SlintUi>();
+#if defined(CROSSDESK_INCOMING_ONLY)
+  ui_->main->set_incoming_only(true);
+  ui_->main->set_update_open(false);
+  ui_->main->on_incoming_layout_changed([this] {
+    const auto& main = ui_->main;
+    main->window().set_size(slint::LogicalSize(slint::Size<float>{
+        main->get_minimum_window_width(), main->get_minimum_window_height()}));
+  });
+#endif
 #if defined(__linux__) && !defined(__OHOS__)
   // Headless sessions already report the corrections in the log.
   if (!HeadlessConsole::Instance().active() && !std::getenv("CROSSDESK_HEADLESS_ACTIVE"))
@@ -1599,7 +1608,8 @@ void GuiApplication::InitializeUi() {
 #endif
   const auto last_presented = config_center_->GetLastPresentedRelease();
   ui_->main->set_release_welcome_pending(
-      last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
+      !ui_->main->get_incoming_only() &&
+      (last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION)));
 #if defined(__APPLE__)
   ui_->video_scheduler.Start([this](double queued_ms) {
     for (auto& [_, view] : ui_->streams)

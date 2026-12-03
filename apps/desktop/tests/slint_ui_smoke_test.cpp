@@ -431,6 +431,13 @@ int RunCaptureMode(
     slint::ComponentHandle<crossdesk::ui::ServerWindow> &server) {
   window->on_format_remote_id([](slint::SharedString id) { return id; });
   ConfigureMainCapturePage(window, options);
+  if (options.page == "incoming-desktop") {
+    window->set_custom_titlebar(false);
+    window->set_wayland_titlebar(false);
+    window->set_incoming_only(true);
+    window->window().set_size(slint::LogicalSize(slint::Size<float>{
+        window->get_minimum_window_width(), window->get_minimum_window_height()}));
+  }
   if (!ConfigureDocumentationDemo(window, options)) {
     return 8;
   }
@@ -885,6 +892,40 @@ bool VerifySystemShortcutMenu() {
   return commands == std::vector<std::string>{"Ctrl+Alt+Del", "Win+L"};
 }
 
+bool VerifyIncomingDesktop() {
+  auto window = crossdesk::ui::MainWindow::create();
+  window->set_incoming_only(true);
+  const float width = window->get_minimum_window_width();
+  window->window().set_size(slint::LogicalSize(slint::Size<float>{
+      width, window->get_minimum_window_height()}));
+  window->set_local_id("123 456 789");
+  window->set_local_password("abc123");
+  window->set_remote_id_input("987 654 321");
+
+  int copied = 0, refreshed = 0, outgoing = 0;
+  window->on_copy_local_id([&] { ++copied; return true; });
+  window->on_refresh_password([&] { ++refreshed; });
+  window->on_connect_requested([&](slint::SharedString) { ++outgoing; });
+  auto click = [&](float x, float y) {
+    const auto point = slint::LogicalPosition(slint::Point<float>{x, y});
+    window->window().dispatch_pointer_press_event(point, slint::PointerEventButton::Left);
+    window->window().dispatch_pointer_release_event(point, slint::PointerEventButton::Left);
+  };
+
+  window->invoke_reset_remote_id();
+  window->window().dispatch_key_press_event("\n");
+  window->window().dispatch_key_release_event("\n");
+  click(52, 146);
+  click(width - 66, 213);
+  click(width - 36, 213);
+  if (copied != 1 || refreshed != 1 || outgoing != 0 ||
+      !window->get_reset_password_open() || window->get_minimum_window_width() <= width) {
+    return false;
+  }
+  window->set_reset_password_open(false);
+  return window->get_minimum_window_width() == width;
+}
+
 bool VerifyRemoteIdEditing() {
   auto window = crossdesk::ui::MainWindow::create();
   window->window().set_size(slint::LogicalSize(slint::Size<float>{
@@ -919,6 +960,10 @@ bool VerifyRemoteIdEditing() {
 } // namespace
 
 int main() {
+  if (!VerifyIncomingDesktop()) {
+    std::cerr << "Incoming desktop must support local credentials and keep outgoing controls hidden\n";
+    return 14;
+  }
   if (!VerifySystemShortcutMenu()) {
     std::cerr << "Shortcut menu must dispatch Windows shortcuts and hide for unsupported hosts\n";
     return 13;

@@ -2,7 +2,7 @@ name: MCP package
 
 on:
   push:
-    branches: ["**"]
+    branches: ["**", "!codex/rustdesk-macos-arm64"]
     tags-ignore: ["mcp-v*", "cli-v*"]
   pull_request:
   workflow_dispatch:

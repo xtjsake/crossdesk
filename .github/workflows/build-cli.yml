@@ -2,7 +2,7 @@ name: CLI native builds and npm packages
 
 on:
   push:
-    branches: ["**"]
+    branches: ["**", "!codex/rustdesk-macos-arm64"]
     tags-ignore: ["cli-v*", "mcp-v*"]
   pull_request:
   workflow_dispatch:

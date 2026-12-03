@@ -28,6 +28,12 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
     option_end()
 
+    option("CROSSDESK_INCOMING_ONLY")
+        set_default(false)
+        set_showmenu(true)
+        set_description("Show the incoming-only desktop interface")
+    option_end()
+
     option("CROSSDESK_PORTABLE")
         set_default(false)
         set_showmenu(true)
@@ -44,6 +50,9 @@ function setup_options_and_dependencies(enable_dependencies)
     -- add_cxxflags("/W4", "/WX")
 
     add_defines("UNICODE")
+    if is_config("CROSSDESK_INCOMING_ONLY", true) then
+        add_defines("CROSSDESK_INCOMING_ONLY=1")
+    end
     add_defines("USE_CUDA=" .. (is_config("USE_CUDA", true) and "1" or "0"))
     add_defines("USE_WAYLAND=" .. (is_config("USE_WAYLAND", true) and "1" or "0"))
     add_defines("USE_DRM=" .. (is_config("USE_DRM", true) and "1" or "0"))

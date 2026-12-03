@@ -20,7 +20,7 @@ import { GroupFilter } from "group_filter.slint";
 import { ScrollView } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
-import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle } from "common.slint";
+import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle, ButtonStyle } from "common.slint";
 import "../assets/fonts/message_spacing.ttf";
 
 export struct RecentConnection {
@@ -467,7 +467,7 @@ export component MainWindow inherits Window {
     min-height: root.minimum-window-height;
     max-height: root.gallery-mode ? 16384px : root.minimum-window-height;
     no-frame: root.custom-titlebar;
-    background: root.wayland-titlebar ? transparent : white;
+    background: root.wayland-titlebar ? transparent : root.incoming-only ? #232429 : white;
     default-font-size: ImGuiFontStyle.base;
 
     // Fixed role for this window instance; opening DeskHub creates another window.
@@ -570,9 +570,23 @@ export component MainWindow inherits Window {
     in property <bool> window-active: true;
     private property <length> titlebar-height:
         root.custom-titlebar && !root.gallery-fullscreen ? (root.wayland-titlebar ? 32px : 31px) : 0px;
-    out property <length> minimum-window-width: 640px;
+    in property <bool> incoming-only: false;
+    private property <bool> incoming-network-open: false;
+    private property <bool> incoming-dialog-open:
+        root.incoming-network-open || root.controller-panel-open
+        || root.settings-open || root.self-host-settings-open || root.about-open
+        || root.messages-open || root.feedback-open || root.update-dialog-visible
+        || root.confirm-registration || root.reset-password-open || root.permission-dialog-open;
+    callback incoming-layout-changed();
+    changed incoming-dialog-open => {
+        if root.incoming-only { root.incoming-layout-changed(); }
+    }
+    private property <length> status-height: root.incoming-only ? 42px : 28px;
+    out property <length> minimum-window-width:
+        !root.incoming-only ? 640px : root.incoming-dialog-open ? 460px : 226px;
     out property <length> minimum-window-height:
-        (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
+        (root.incoming-only ? (root.incoming-dialog-open ? 472px : 304px) + config-notice.height
+          : root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
     private property <length> wayland-corner-radius: 12px;
     in property <[ControllerEntry]> controllers;
     in-out property <int> selected-controller: 0;
@@ -602,6 +616,7 @@ export component MainWindow inherits Window {
         if !root.ip-direct-enabled {
             root.lan-port-dirty = false;
             root.lan-port-editing = false;
+            root.incoming-network-open = false;
             root.lan-apply-pending = false;
             root.lan-local-port = root.lan-listener-port;
             root.lan-endpoint-error = "";
@@ -634,6 +649,7 @@ export component MainWindow inherits Window {
         root.recent-tooltip-visible = false;
         recent-scroll.viewport-x = 0px;
         if !root.lan-mode {
+            root.incoming-network-open = false;
             root.lan-port-editing = false;
             if root.lan-port-dirty && root.lan-endpoint-error == "" { root.lan-apply-pending = true; }
         }
@@ -663,7 +679,7 @@ export component MainWindow inherits Window {
         root.connection-mode-changed(lan);
     }
     function submit-connection() {
-        if root.connection-pending || root.lan-connecting { return; }
+        if root.incoming-only || root.connection-pending || root.lan-connecting { return; }
         if root.lan-mode {
             root.request-lan-connection(root.remote-id-input, "", false);
         } else { root.connect-requested(root.remote-id-input); }
@@ -1250,7 +1266,8 @@ export component MainWindow inherits Window {
 
     reset-remote-id => {
         root.remote-id-input = "";
-        remote-id-editor.focus();
+        if root.incoming-only { focus-sink.focus(); }
+        else { remote-id-editor.focus(); }
     }
 
     window-surface := Rectangle {
@@ -1452,13 +1469,17 @@ export component MainWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: root.gallery-mode ? white : WorkbenchStyle.canvas;
+        background: root.incoming-only ? #232429 : root.gallery-mode ? white : WorkbenchStyle.canvas;
         border-width: 0px;
         border-radius: 0px;
 
         focus-sink := FocusScope {
             x: 0px; y: 0px; width: 0px; height: 0px;
             key-pressed(event) => {
+                if root.incoming-network-open && event.text == Key.Escape {
+                    root.incoming-network-open = false;
+                    return accept;
+                }
                 if root.feedback-open {
                     if event.text == Key.Escape { root.feedback-open = false; }
                     return accept;
@@ -1514,7 +1535,7 @@ export component MainWindow inherits Window {
             z: 7;
         }
 
-        if !root.gallery-mode: Rectangle {
+        if !root.gallery-mode && !root.incoming-only: Rectangle {
             x: 0px; y: 0px; width: parent.width; height: 40px;
             background: WorkbenchStyle.surface;
             Image {
@@ -1537,7 +1558,7 @@ export component MainWindow inherits Window {
         }
 
         connection-mode-switch := ModeSwitch {
-            visible: !root.gallery-mode && root.ip-direct-enabled && !root.id-connections-blocked;
+            visible: !root.gallery-mode && !root.incoming-only && root.ip-direct-enabled && !root.id-connections-blocked;
             x: 128px; y: 6px;
             enabled: !root.connection-pending && !root.lan-connecting;
             checked: root.lan-mode;
@@ -1549,7 +1570,7 @@ export component MainWindow inherits Window {
             toggled(lan) => { root.select-connection-mode(lan); }
         }
         open-gallery-button := WorkbenchButton {
-            visible: !root.gallery-mode;
+            visible: !root.gallery-mode && !root.incoming-only;
             x: connection-mode-switch.visible ? connection-mode-switch.x + connection-mode-switch.width + 8px : 128px;
             y: connection-mode-switch.y;
             width: 80px; height: 28px;
@@ -1578,7 +1599,8 @@ export component MainWindow inherits Window {
                     color: controlled-button.text-color; vertical-alignment: center; accessible-role: none;
                 }
                 Text {
-                    text: ServerStrings.controlled-prefix + root.controllers.length + ServerStrings.controlled-suffix;
+                    text: root.incoming-only ? root.controllers.length + ""
+                        : ServerStrings.controlled-prefix + root.controllers.length + ServerStrings.controlled-suffix;
                     font-size: 12px; font-weight: 600; color: controlled-button.text-color;
                     vertical-alignment: center; accessible-role: none;
                 }
@@ -1591,10 +1613,16 @@ export component MainWindow inherits Window {
         }
         menu-button := WorkbenchButton {
             visible: !root.gallery-mode;
-            x: parent.width - 56px; y: open-gallery-button.y;
-            width: 36px; height: 28px;
-            normal-background: white;
+            x: parent.width - (root.incoming-only ? 32px : 56px);
+            y: root.incoming-only ? 1px : open-gallery-button.y;
+            width: root.incoming-only ? 28px : 36px;
+            height: root.incoming-only ? 24px : 28px;
+            quiet: root.incoming-only;
+            normal-background: root.incoming-only ? transparent : white;
+            hover-background: root.incoming-only ? #303137 : ButtonStyle.hover;
+            pressed-background: root.incoming-only ? #35363d : ButtonStyle.pressed;
             icon: FontAwesomeIcons.bars;
+            icon-color: root.incoming-only ? #f7f7f8 : ControlStyle.icon;
             tooltip: GalleryStrings.texts[68];
             z: 8;
             clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
@@ -1626,8 +1654,95 @@ export component MainWindow inherits Window {
             }
         }
 
+        if root.incoming-only && !root.incoming-network-open: Rectangle {
+            x: 0px; y: 26px; width: parent.width;
+            height: parent.height - self.y - root.status-height;
+
+            Rectangle { y: 0px; height: 1px; background: #33343b; }
+
+            Text {
+                x: 20px; y: 13px; height: 28px;
+                text: GalleryStrings.tr("你的桌面", "Your Desktop", "Ваш рабочий стол");
+                color: #f7f7f8; font-size: 18px; font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 20px; y: 46px; width: min(166px, parent.width - 40px); height: 33px;
+                text: root.lan-mode ? GalleryStrings.tr("通过以下地址和密码访问你的桌面。", "Access this desktop using the address and password below.", "Доступ по адресу и паролю ниже.")
+                    : GalleryStrings.tr("你的桌面可以通过下面的 ID 和密码访问。", "Your desktop can be accessed with this ID and password.", "Доступ к рабочему столу по ID и паролю ниже.");
+                color: #bfc0c4; font-size: 12px; font-weight: 500; wrap: word-wrap;
+            }
+
+            for password-row in [false, true]: Rectangle {
+                x: 20px; y: password-row ? 151px : 86px;
+                width: parent.width - 40px; height: 52px;
+                private property <string> credential: password-row ? root.active-password
+                    : root.lan-mode ? root.lan-listener-address : root.local-id;
+                private property <CopyTarget> target: password-row ? CopyTarget.password : CopyTarget.address;
+                Rectangle { x: 0px; width: 2px; height: parent.height; background: #0071ff; }
+                Text {
+                    x: 9px; y: 0px; height: 19px;
+                    text: password-row ? (root.lan-mode ? UiStrings.password
+                        : GalleryStrings.tr("一次性密码", "One-time password", "Одноразовый пароль"))
+                        : root.lan-mode ? GalleryStrings.texts[71] : "ID";
+                    color: #9a9b9f; font-size: 14px; font-weight: 500;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: 9px; y: 21px; width: parent.width - (password-row ? 76px : 9px);
+                    height: 31px;
+                    text: credential == "" ? "—" : password-row && !root.active-password-visible ? "••••••" : credential;
+                    color: #ffffff; font-size: password-row ? 16px : root.lan-mode ? 15px : 22px;
+                    font-weight: 500; overflow: elide; vertical-alignment: center;
+                }
+                TouchArea {
+                    x: 9px; y: 21px; width: parent.width - (password-row ? 76px : 9px);
+                    height: 31px;
+                    enabled: credential != "";
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: password-row ? GalleryStrings.texts[241] : UiStrings.local-id;
+                    accessible-action-default => { self.clicked(); }
+                    clicked => {
+                        let copied = password-row ? root.copy-password(credential)
+                            : root.lan-mode ? root.lan-copy-text(credential) : root.copy-local-id();
+                        root.show-copy-feedback(target, copied);
+                    }
+                }
+                if !password-row: WorkbenchButton {
+                    x: parent.width - 24px; y: -2px; width: 24px; height: 22px;
+                    quiet: true; icon: "\u{f142}"; icon-color: #a3a4aa;
+                    hover-background: #33343b; pressed-background: #3b3c45;
+                    tooltip: GalleryStrings.texts[68];
+                    clicked => { root.menu-open = !root.menu-open; }
+                }
+                if password-row: WorkbenchButton {
+                    x: parent.width - 60px; y: 23px; width: 28px; height: 27px;
+                    quiet: true; icon: FontAwesomeIcons.rotate; icon-color: #dedee1;
+                    hover-background: #33343b; pressed-background: #3b3c45;
+                    tooltip: UiStrings.refresh-password;
+                    enabled: !(root.lan-mode ? root.lan-password-pending : root.password-change-pending);
+                    clicked => { if root.lan-mode { root.lan-reset-password(); } else { root.refresh-password(); } }
+                }
+                if password-row: WorkbenchButton {
+                    x: parent.width - 30px; y: 23px; width: 28px; height: 27px;
+                    quiet: true; icon: FontAwesomeIcons.pen; icon-color: #dedee1;
+                    hover-background: #33343b; pressed-background: #3b3c45;
+                    tooltip: GalleryStrings.texts[82];
+                    enabled: !(root.lan-mode ? root.lan-password-pending : root.password-change-pending);
+                    clicked => { root.reset-password-open = true; }
+                }
+                if root.copy-target == target && root.copy-feedback == CopyFeedback.success: Text {
+                    x: password-row ? 76px : 36px; y: 0px; height: 19px;
+                    text: GalleryStrings.tr("已复制", "Copied", "Скопировано");
+                    color: #81b7ff; font-size: 11px; vertical-alignment: center;
+                }
+            }
+        }
+
         Rectangle {
-            y: 0px; height: parent.height - 28px; visible: !root.gallery-mode;
+            y: 0px; height: parent.height - 28px;
+            visible: !root.gallery-mode && (!root.incoming-only || root.incoming-network-open);
         // Keep local credentials in a narrower column beside the connection form.
         Rectangle {
             x: 20px; y: 48px; width: parent.width - 40px; height: 208px;
@@ -1635,7 +1750,8 @@ export component MainWindow inherits Window {
             z: 1;
             local-card := WorkbenchCard {
                 x: 0px; y: 0px;
-                width: (parent.width - 16px) * 0.46; height: parent.height;
+                width: root.incoming-only ? parent.width : (parent.width - 16px) * 0.46;
+                height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
                 Rectangle {
@@ -1896,7 +2012,8 @@ export component MainWindow inherits Window {
                 }
             }
             WorkbenchCard {
-                x: local-card.width + 16px; y: 0px; width: parent.width - self.x; height: parent.height;
+                visible: !root.incoming-only;
+                x: min(parent.width, local-card.width + 16px); y: 0px; width: parent.width - self.x; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
                 Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
@@ -1951,6 +2068,7 @@ export component MainWindow inherits Window {
 
         // Recent connections: previews, presence badges, and separate primary/overflow actions.
         recent-panel := TouchArea {
+            visible: !root.incoming-only;
             y: 268px;
             height: parent.height - self.y;
             // This observer survives model resets that destroy hovered cards
@@ -2340,11 +2458,20 @@ export component MainWindow inherits Window {
                 root.delete-remote-id = id; root.delete-from-gallery = true; root.delete-open = true;
             }
         }
+        if root.incoming-network-open: WorkbenchButton {
+            x: parent.width - 102px; y: parent.height - root.status-height - 44px;
+            width: 82px; height: 30px; primary: true;
+            text: UiStrings.ok;
+            clicked => {
+                if root.lan-port-dirty && !root.apply-lan-endpoint() { return; }
+                root.incoming-network-open = false;
+            }
+        }
         // Reserve a row above the status bar so connections stay usable while
         // the startup correction is visible. Dialogs keep their usual priority.
         config-notice := Rectangle {
             visible: !root.gallery-mode && root.config-warning != "";
-            x: 0px; y: parent.height - 28px - self.height;
+            x: 0px; y: parent.height - root.status-height - self.height;
             width: parent.width;
             height: self.visible ? max(36px, notice-text.preferred-height + 12px) : 0px;
             background: #fff5df;
@@ -2367,23 +2494,24 @@ export component MainWindow inherits Window {
             private property <bool> online: root.host-presence == HostPresence.unused
                 ? root.signal-connected : root.host-presence == HostPresence.online;
             private property <bool> show-version: root.lan-mode || (self.online && !root.signal-tls-error);
-            y: parent.height - 28px;
-            height: 28px;
-            background: white;
+            y: parent.height - root.status-height;
+            height: root.status-height;
+            background: root.incoming-only ? #18191f : white;
             SurfaceSeparator {
                 y: 0px;
                 height: 1px;
-                outline-color: UiSurface.separator;
+                outline-color: root.incoming-only ? #303137 : UiSurface.separator;
             }
             Rectangle {
-                x: 20px; y: 11px; width: 6px; height: 6px; border-radius: 3px;
+                x: root.incoming-only ? 14px : 20px; y: (parent.height - self.height) / 2;
+                width: root.incoming-only ? 8px : 6px; height: self.width; border-radius: self.width / 2;
                 background: root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? #d6932b : #d65252;
             }
             HorizontalLayout {
                 y: (parent.height - self.height) / 2;
                 height: self.preferred-height;
-                padding-left: 34px;
-                padding-right: 20px;
+                padding-left: root.incoming-only ? 29px : 34px;
+                padding-right: root.incoming-only ? 12px : 20px;
                 spacing: 8px;
                 Text {
                     min-width: 0px;
@@ -2397,12 +2525,14 @@ export component MainWindow inherits Window {
                           : root.host-presence == HostPresence.offline ? UiStrings.host-offline
                           : root.signal-connected ? UiStrings.signal-connected
                           : root.signal-reconnecting ? UiStrings.signal-reconnecting
+                          : root.incoming-only ? GalleryStrings.tr("未就绪，请检查网络连接", "Not ready. Check network.", "Нет подключения. Проверьте сеть.")
                           : UiStrings.signal-disconnected);
-                    color: WorkbenchStyle.muted;
-                    font-size: 11px;
+                    color: root.incoming-only ? #f7f7f8 : WorkbenchStyle.muted;
+                    font-size: root.incoming-only ? 13px : 11px;
+                    font-weight: root.incoming-only ? 600 : 400;
                     vertical-alignment: center;
                 }
-                if status-bar.show-version && root.update-available: WorkbenchButton {
+                if !root.incoming-only && status-bar.show-version && root.update-available: WorkbenchButton {
                     width: update-label-metrics.preferred-width + 20px;
                     height: 18px; border-radius: 9px;
                     text: UiStrings.new-version; text-size: 11px; text-color: #1d4ed8;
@@ -2415,12 +2545,12 @@ export component MainWindow inherits Window {
                         font-size: 11px; font-weight: 500;
                     }
                 }
-                if status-bar.show-version: Text {
+                if !root.incoming-only && status-bar.show-version: Text {
                     text: root.current-version;
                     horizontal-stretch: 0;
                     font-size: 11px; color: WorkbenchStyle.muted; vertical-alignment: center;
                 }
-                if !root.lan-mode && !status-bar.online: WorkbenchButton {
+                if !root.incoming-only && !root.lan-mode && !status-bar.online: WorkbenchButton {
                     width: max(64px, reconnect-label-metrics.preferred-width + 22px);
                     height: 22px;
                     text: UiStrings.signal-reconnect;
@@ -2563,9 +2693,9 @@ export component MainWindow inherits Window {
     }
 
     if !root.gallery-mode && root.controller-panel-open: ServerPanel {
-        x: controlled-button.x + controlled-button.width - self.width;
+        x: max(8px, controlled-button.x + controlled-button.width - self.width);
         y: controlled-button.y + controlled-button.height + 6px;
-        width: self.preferred-width;
+        width: min(self.preferred-width, parent.width - 16px);
         height: min(self.content-height, parent.height - self.y - 8px);
         border-radius: UiRadius.menu;
         z: 10;
@@ -2596,6 +2726,33 @@ export component MainWindow inherits Window {
         application-menu-content := VerticalLayout {
             padding: 6px;
             spacing: 0px;
+            if root.incoming-only && root.ip-direct-enabled && !root.id-connections-blocked: WorkbenchButton {
+                height: 30px; quiet: true;
+                text: root.lan-mode ? GalleryStrings.texts[67] : GalleryStrings.texts[66];
+                clicked => { root.menu-open = false; root.select-connection-mode(!root.lan-mode); }
+            }
+            if root.incoming-only && root.lan-mode: WorkbenchButton {
+                height: 30px; quiet: true;
+                text: GalleryStrings.tr("设置本机地址", "Configure local address", "Настроить локальный адрес");
+                clicked => { root.menu-open = false; root.incoming-network-open = true; }
+            }
+            if root.incoming-only && root.active-password != "": WorkbenchButton {
+                height: 30px; quiet: true;
+                text: root.active-password-visible ? GalleryStrings.texts[80] : GalleryStrings.texts[81];
+                clicked => {
+                    root.menu-open = false;
+                    if root.lan-mode { root.lan-password-visible = !root.lan-password-visible; }
+                    else { root.toggle-password-visibility(); }
+                }
+            }
+            if root.incoming-only && !root.lan-mode && !root.signal-connected: WorkbenchButton {
+                height: 30px; quiet: true; text: UiStrings.signal-reconnect;
+                clicked => {
+                    root.menu-open = false;
+                    if root.identity-rejected { root.confirm-registration = true; }
+                    else { root.signal-reconnect-requested(false); }
+                }
+            }
             menu-settings := Rectangle {
                 height: 30px;
                 background: settings-touch.pressed ? WorkbenchStyle.pressed-surface

@@ -456,6 +456,19 @@ bool ConfigureMainWindowChrome(void *opaque_slint_view, bool gallery) {
                                        NSWindowCollectionBehaviorFullScreenAllowsTiling)) |
         NSWindowCollectionBehaviorFullScreenNone;
 
+#if defined(CROSSDESK_INCOMING_ONLY)
+    if (!gallery) {
+      window.styleMask |= NSWindowStyleMaskFullSizeContentView;
+      window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+      window.titleVisibility = NSWindowTitleHidden;
+      window.titlebarAppearsTransparent = YES;
+      window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+      window.opaque = YES;
+      window.backgroundColor = [NSColor colorWithSRGBRed:35.0 / 255 green:36.0 / 255
+                                                  blue:41.0 / 255 alpha:1];
+      return true;
+    }
+#endif
     HideMainWindowZoomButton(window);
     return ConfigureWhiteWindowChrome(opaque_slint_view);
   }
