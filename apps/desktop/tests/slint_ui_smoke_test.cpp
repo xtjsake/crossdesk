@@ -1216,6 +1216,10 @@ int main() {
     return 9;
   }
 
+  // Pin one-line copy so the confirmation target is independent of font metrics.
+  auto& notice_strings = stream->global<crossdesk::ui::StreamStrings>();
+  notice_strings.set_remote_update_title("Update");
+  notice_strings.set_remote_update("Update the remote device.");
   stream->set_remote_update_visible(true);
   const auto notice_button = slint::LogicalPosition(slint::Point<float>{
       764.0f, stream->get_video_area_top() + notice_y - 24.0f + 124.0f});
