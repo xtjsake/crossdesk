@@ -237,12 +237,14 @@ jobs:
         include:
           - arch: x64
             binary_arch: x86_64
+            app_bundle: CrossDesk.app
             runner: macos-26-intel
             cache-key: intel-macos26-xcode26.6-min14
             out-dir: ./build/macosx/x86_64/release/crossdesk
             package_script: ./apps/desktop/scripts/macos/pkg_x64.sh
           - arch: arm64
             binary_arch: arm64
+            app_bundle: RustDesk.app
             runner: macos-26
             cache-key: arm-macos26-xcode26.6-min14
             out-dir: ./build/macosx/arm64/release/crossdesk
@@ -321,7 +323,15 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash .github/scripts/setup_macos_signing.sh
 
-      - name: Package CrossDesk app
+      - name: Test ARM64 desktop UI
+        if: matrix.arch == 'arm64' && !startsWith(github.ref, 'refs/tags/')
+        run: |
+          for test in slint_ui_smoke_test slint_stream_render_test slint_popup_render_test; do
+            xmake build "$test"
+            xmake run "$test"
+          done
+
+      - name: Package desktop app
         id: macos_package
         run: |
           chmod +x ${{ matrix.package_script }}
@@ -335,13 +345,19 @@ jobs:
           trap 'rm -rf "${VERIFY_DIR}"' EXIT
 
           pkgutil --expand-full "${PACKAGE_FILE}" "${VERIFY_DIR}/expanded"
-          APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name 'CrossDesk.app' -print -quit)"
+          APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name '${{ matrix.app_bundle }}' -print -quit)"
           if [[ -z "${APP_PATH}" ]]; then
-            echo "CrossDesk.app is missing from ${PACKAGE_FILE}" >&2
+            echo "${{ matrix.app_bundle }} is missing from ${PACKAGE_FILE}" >&2
             exit 1
           fi
 
           ./apps/desktop/scripts/macos/verify_app.sh "${APP_PATH}" "${{ matrix.binary_arch }}" "${EXPECTED_MACOS_SDK}"
+          if [[ '${{ matrix.arch }}' == arm64 ]]; then
+            APP_INFO="${APP_PATH}/Contents/Info.plist"
+            [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_INFO")" == RustDesk ]]
+            [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_INFO")" == cn.crossdesk.app ]]
+            [[ "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_INFO")" == 14.0 ]]
+          fi
 
       - name: Notarize and staple macOS installer
         id: macos_notarization
@@ -375,10 +391,23 @@ jobs:
           retention-days: 14
 
       - name: Upload build artifacts
+        if: matrix.arch != 'arm64' || startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v6
         with:
           name: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}
           path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
+          if-no-files-found: error
+
+      - name: Name ARM64 installer
+        if: matrix.arch == 'arm64' && !startsWith(github.ref, 'refs/tags/')
+        run: cp "crossdesk-macos-arm64-${VERSION_NUM}.pkg" "RustDesk-macOS-arm64-${VERSION_NUM}.pkg"
+
+      - name: Upload RustDesk ARM64 installer
+        if: matrix.arch == 'arm64' && !startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v6
+        with:
+          name: RustDesk-macOS-arm64-${{ env.VERSION_NUM }}
+          path: RustDesk-macOS-arm64-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
 
       - name: Move files to release dir

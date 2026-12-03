@@ -56,21 +56,21 @@ export global FloatingBarStyle {
 
 // Fields and selection controls share a muted fill.
 export global ControlStyle {
-    out property <color> surface: #dce6f3;
-    out property <color> hover: #cedef1;
-    out property <color> pressed: #bfd2ec;
-    out property <color> selected: #bcd4f7;
-    out property <color> selected-hover: #adcaf1;
-    out property <color> selected-pressed: #99bce8;
-    out property <color> selected-text: #1d4e9e;
+    out property <color> surface: #f0f0f3;
+    out property <color> hover: #e6effc;
+    out property <color> pressed: #d6e6fe;
+    out property <color> selected: #d8eaff;
+    out property <color> selected-hover: #c9e2ff;
+    out property <color> selected-pressed: #b0d5ff;
+    out property <color> selected-text: #0754ae;
     out property <color> disabled: #f0f2f5;
-    out property <color> icon: #52657f;
-    out property <color> input-surface: #dee7f2;
-    out property <color> input-focused: #e5ecf5;
-    out property <color> input-placeholder: #566a84;
+    out property <color> icon: #50535e;
+    out property <color> input-surface: #f1f1f4;
+    out property <color> input-focused: #f7faff;
+    out property <color> input-placeholder: #60626c;
     // These tints over white match the field fills for standard LineEdit.
-    out property <color> input-tint: #235eaa26;
-    out property <color> input-focus-tint: #235eaa1e;
+    out property <color> input-tint: #2121400e;
+    out property <color> input-focus-tint: #0071ff0d;
 }
 
 // Action buttons use a light surface and a crisp edge, distinct from fields.
@@ -78,13 +78,13 @@ export global ButtonStyle {
     out property <color> surface: #ffffff;
     out property <color> hover: #f0f5ff;
     out property <color> pressed: #dfe9fa;
-    out property <color> border: #b8c7db;
-    out property <color> hover-border: #7e9fd1;
-    out property <color> pressed-border: #6488bf;
+    out property <color> border: #c9c9d0;
+    out property <color> hover-border: #78aaf0;
+    out property <color> pressed-border: #337ac9;
     out property <color> disabled-border: #dce2eb;
-    out property <color> selected: #3564e3;
-    out property <color> selected-hover: #4574f0;
-    out property <color> selected-pressed: #254cc0;
+    out property <color> selected: #006be8;
+    out property <color> selected-hover: #005dcf;
+    out property <color> selected-pressed: #004da9;
 }
 
 // ImGui loads a 32px font atlas and applies per-window font scales. These
@@ -440,7 +440,7 @@ export component ImGuiCheckBox inherits FlatSurface {
     width: 21px;
     height: 21px;
     background: !root.enabled ? ControlStyle.disabled
-        : root.checked ? (check-touch.pressed ? #254cc0 : check-touch.has-hover ? #4574f0 : #3564e3)
+        : root.checked ? (check-touch.pressed ? #004da9 : check-touch.has-hover ? #005dcf : #006be8)
         : check-touch.pressed ? ControlStyle.pressed : check-touch.has-hover ? ControlStyle.hover : ControlStyle.surface;
     outline-color: check-touch.has-hover && root.enabled ? UiSurface.focus : UiSurface.edge;
     border-radius: 4px;
@@ -467,7 +467,7 @@ export component MiniToggleSwitch inherits Rectangle {
     width: 29px;
     height: 16px;
     background: !root.enabled ? (root.checked ? #6e9ddacc : #9a9a9acc)
-              : root.checked ? #2463c7 : #9a9a9a;
+              : root.checked ? #006be8 : #9a9a9a;
     border-radius: 8px;
     Rectangle {
         x: root.checked ? parent.width - self.width - 2px : 2px;
@@ -524,9 +524,9 @@ export component PrimaryButton inherits FlatSurface {
     min-width: 72px;
     height: 32px;
     background: !root.enabled ? #b8c1d1
-              : touch.pressed ? #254cc0
-              : touch.has-hover ? #4574f0
-              : #3564e3;
+              : touch.pressed ? #004da9
+              : touch.has-hover ? #005dcf
+              : #006be8;
     outline-enabled: false;
     border-radius: UiRadius.control;
     animate background { duration: 100ms; }
@@ -588,7 +588,7 @@ export component ToggleSwitch inherits Rectangle {
 
     width: 36px;
     height: 20px;
-    background: !root.enabled ? #d0d5dd : root.checked ? #2463c7 : #98a2b3;
+    background: !root.enabled ? #d0d5dd : root.checked ? #006be8 : #98a2b3;
     border-radius: self.height / 2;
 
     Rectangle {

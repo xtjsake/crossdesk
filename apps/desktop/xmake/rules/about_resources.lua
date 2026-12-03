@@ -17,7 +17,7 @@ rule("crossdesk.about_resources")
             try {function() result = os.iorunv("git", table.join({"-C", directory}, args)) end}
             return result and result:trim() or ""
         end
-        local repository = "https://github.com/kunkundi/crossdesk"
+        local repository = "https://github.com/xtjsake/crossdesk"
         local revision = git(root, {"rev-parse", "HEAD"})
         local source = repository .. (revision ~= "" and "/tree/" .. revision or "")
         local mini_root = path.join(root, "deps/submodules/minirtc")
@@ -47,6 +47,10 @@ rule("crossdesk.about_resources")
             license = "LGPL-3.0-only", sourceURL = mini_source,
             documents = {{title = "GNU LGPL v3", text = read("deps/submodules/minirtc/LICENSE")},
                          {title = "GNU GPL v3", text = read("LICENSE")}}
+        }, {
+            id = "rustdesk-artwork", name = "RustDesk artwork", version = "1.5.3",
+            license = "AGPL-3.0-only", sourceURL = "https://github.com/rustdesk/rustdesk/tree/1.5.3/res",
+            documents = {{title = "GNU AGPL v3", text = read("apps/desktop/src/gui/ui/icons/RustDesk-LICENSE.txt")}}
         }}
         if target:is_plat("macosx") then
             table.insert(components, {

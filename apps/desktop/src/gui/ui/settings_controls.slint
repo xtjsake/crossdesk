@@ -68,7 +68,7 @@ export component SettingsDialog inherits DialogSurface {
     out property <length> content-top: 64px;
     callback action();
     callback close();
-    background: #f8fafc;
+    background: #efeff2;
     outline-color: UiSurface.edge;
     TouchArea { }
     HorizontalLayout {
@@ -80,7 +80,7 @@ export component SettingsDialog inherits DialogSurface {
         }
         if root.badge-count > 0: Rectangle {
             width: max(24px, count-label.preferred-width + 14px); height: 22px;
-            border-radius: 11px; background: #e8efff;
+            border-radius: 11px; background: #e4efff;
             accessible-role: text; accessible-label: root.badge-label;
             count-label := Text {
                 text: "" + root.badge-count; color: WorkbenchStyle.accent;

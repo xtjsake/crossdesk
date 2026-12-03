@@ -9,6 +9,9 @@
 
 namespace crossdesk::updater {
 namespace {
+const fs::path kLegacyApplication = "/Applications/CrossDesk.app/Contents/MacOS/CrossDesk";
+const fs::path kBrandedApplication = "/Applications/RustDesk.app/Contents/MacOS/CrossDesk";
+
 std::string ShellQuote(const std::string& value) {
   std::string result = "'";
   for (char c : value) result += c == '\'' ? "'\\''" : std::string(1, c);
@@ -31,7 +34,7 @@ fs::path ExecutablePath() {
   return fs::canonical(buffer.data());
 }
 bool SupportedInstallation(const fs::path& application) {
-  return application == fs::path("/Applications/CrossDesk.app/Contents/MacOS/CrossDesk") &&
+  return (application == kLegacyApplication || application == kBrandedApplication) &&
          fs::is_regular_file(HelperPath(application));
 }
 int RunElevated(const fs::path& executable, const fs::path& job) {
@@ -69,7 +72,10 @@ void InstallPackage(const fs::path& package, const fs::path&) {
     throw std::runtime_error("The macOS installer could not install the update");
 }
 std::vector<std::string> RestartArguments() { return {}; }
-void Restart(const fs::path&, const std::vector<std::string>&) {
-  Launch("/usr/bin/open", {"/Applications/CrossDesk.app"});
+void Restart(const fs::path& application, const std::vector<std::string>&) {
+  const auto& fallback = application == kBrandedApplication ? kLegacyApplication : kBrandedApplication;
+  const auto& installed = SupportedInstallation(application) ? application : fallback;
+  if (!SupportedInstallation(installed)) throw std::runtime_error("Cannot locate the installed application");
+  Launch("/usr/bin/open", {installed.parent_path().parent_path().parent_path().string()});
 }
 }  // namespace crossdesk::updater

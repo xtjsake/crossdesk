@@ -458,8 +458,8 @@ component PasswordInput inherits FlatSurface {
 
 export component MainWindow inherits Window {
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
-    icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
+    out property <string> window-title: root.gallery-mode ? "RustDesk " + GalleryStrings.texts[54] : "RustDesk";
+    icon: @image-url("icons/rustdesk.svg");
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
     min-width: root.minimum-window-width;
@@ -1368,7 +1368,7 @@ export component MainWindow inherits Window {
             y: 7px;
             width: 16px;
             height: 16px;
-            source: @image-url("../../../resources/linux/crossdesk_16x16.png");
+            source: @image-url("icons/rustdesk.svg");
             image-fit: contain;
         }
         Text {
@@ -1514,11 +1514,31 @@ export component MainWindow inherits Window {
             z: 7;
         }
 
-        // A compact application toolbar keeps global actions outside device cards.
-        // Center the 28px buttons above the cards with 6px of space on each side.
+        if !root.gallery-mode: Rectangle {
+            height: 40px;
+            background: WorkbenchStyle.surface;
+            Image {
+                x: 20px; y: 10px; width: 20px; height: 20px;
+                source: @image-url("icons/rustdesk.svg");
+                image-fit: contain;
+            }
+            Text {
+                x: 48px; height: parent.height;
+                text: "RustDesk";
+                color: WorkbenchStyle.text;
+                font-size: 14px; font-weight: 600;
+                vertical-alignment: center;
+            }
+            SurfaceSeparator {
+                y: parent.height - 1px;
+                height: 1px;
+                outline-color: UiSurface.separator;
+            }
+        }
+
         connection-mode-switch := ModeSwitch {
             visible: !root.gallery-mode && root.ip-direct-enabled && !root.id-connections-blocked;
-            x: 20px; y: 6px;
+            x: 128px; y: 6px;
             enabled: !root.connection-pending && !root.lan-connecting;
             checked: root.lan-mode;
             left-label: GalleryStrings.texts[67];
@@ -1530,7 +1550,7 @@ export component MainWindow inherits Window {
         }
         open-gallery-button := WorkbenchButton {
             visible: !root.gallery-mode;
-            x: connection-mode-switch.visible ? connection-mode-switch.x + connection-mode-switch.width + 8px : 20px;
+            x: connection-mode-switch.visible ? connection-mode-switch.x + connection-mode-switch.width + 8px : 128px;
             y: connection-mode-switch.y;
             width: 80px; height: 28px;
             normal-background: white;
@@ -1608,16 +1628,20 @@ export component MainWindow inherits Window {
 
         Rectangle {
             y: 0px; height: parent.height - 28px; visible: !root.gallery-mode;
-        // Two balanced cards keep identity and connection actions distinct.
+        // Keep local credentials in a narrower column beside the connection form.
         Rectangle {
-            x: 20px; y: 40px; width: parent.width - 40px; height: 208px;
+            x: 20px; y: 48px; width: parent.width - 40px; height: 208px;
             // Button tooltips extend below these cards into the recent section.
             z: 1;
             local-card := WorkbenchCard {
                 x: 0px; y: 0px;
-                width: (parent.width - 16px) / 2; height: parent.height;
+                width: (parent.width - 16px) * 0.46; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
+                Rectangle {
+                    x: 8px; y: 68px; width: 2px; height: 62px;
+                    background: WorkbenchStyle.accent;
+                }
                 local-address-label := Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 12px; color: WorkbenchStyle.muted; vertical-alignment: top; }
                 lan-switch-ip-metrics := Text {
                     visible: false; accessible-role: none;
@@ -1872,7 +1896,7 @@ export component MainWindow inherits Window {
                 }
             }
             WorkbenchCard {
-                x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
+                x: local-card.width + 16px; y: 0px; width: parent.width - self.x; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
                 Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
@@ -1927,7 +1951,7 @@ export component MainWindow inherits Window {
 
         // Recent connections: previews, presence badges, and separate primary/overflow actions.
         recent-panel := TouchArea {
-            y: 260px;
+            y: 268px;
             height: parent.height - self.y;
             // This observer survives model resets that destroy hovered cards
             // before their has-hover changed handler can dismiss the details.
@@ -3763,7 +3787,7 @@ export component MainWindow inherits Window {
             width: min(480px, parent.width - 40px);
             height: min(416px, parent.height - 32px);
             title: UiStrings.release-notes;
-            header-status: "CrossDesk " + root.current-version;
+            header-status: "RustDesk " + root.current-version;
             close-label: MessageStrings.close;
             close => { root.dismiss-release-welcome(); }
             VerticalLayout {
@@ -3886,11 +3910,11 @@ export component MainWindow inherits Window {
                             height: self.preferred-height; spacing: 10px;
                             Image {
                                 width: 32px; height: 32px;
-                                source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                                source: @image-url("icons/rustdesk.svg");
                                 image-fit: contain;
                             }
                             Text {
-                                text: "CrossDesk"; font-size: 16px; font-weight: 600;
+                                text: "RustDesk"; font-size: 16px; font-weight: 600;
                                 color: WorkbenchStyle.text; vertical-alignment: center;
                             }
                             Text {
@@ -3899,6 +3923,12 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 1; vertical-alignment: center;
                             }
                         }
+                    }
+                    Text {
+                        text: "CrossDesk (GPL-3.0) · RustDesk artwork (AGPL-3.0)";
+                        color: WorkbenchStyle.muted;
+                        font-size: 12px;
+                        wrap: word-wrap;
                     }
                     if root.update-available: FlatSurface {
                         height: update-summary.preferred-height + 24px;

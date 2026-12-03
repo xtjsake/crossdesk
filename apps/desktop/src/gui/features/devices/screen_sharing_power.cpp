@@ -169,7 +169,7 @@ struct ScreenSharingPower::Impl {
   IOPMAssertionID user_activity = kIOPMNullAssertionID;
 
   void Start() {
-    const auto reason = CFSTR("CrossDesk is sharing the desktop");
+    const auto reason = CFSTR("RustDesk is sharing the desktop");
     auto result = IOPMAssertionCreateWithName(
         kIOPMAssertionTypePreventUserIdleSystemSleep, kIOPMAssertionLevelOn,
         reason, &system);
@@ -184,7 +184,7 @@ struct ScreenSharingPower::Impl {
     // The idle-sleep assertion cannot turn an already sleeping display on.
     // Wake it so ScreenCaptureKit can enumerate it on a locked reconnect.
     result = IOPMAssertionDeclareUserActivity(
-        CFSTR("CrossDesk remote controller connected"), kIOPMUserActiveRemote,
+        CFSTR("RustDesk remote controller connected"), kIOPMUserActiveRemote,
         &user_activity);
     if (result != kIOReturnSuccess)
       LOG_WARN("Cannot wake the display for screen sharing: {}", result);

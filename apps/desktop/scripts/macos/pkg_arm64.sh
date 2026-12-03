@@ -4,7 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 APP_NAME="crossdesk"
-APP_NAME_UPPER="CrossDesk"
+DISPLAY_NAME="RustDesk"
+APP_EXECUTABLE="CrossDesk"
 EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/crossdesk"
 PLATFORM="macos"
 ARCH="arm64"
@@ -59,15 +60,15 @@ normalize_app_version() {
 
 APP_VERSION="$(normalize_app_version "$1")"
 
-APP_BUNDLE="${APP_NAME_UPPER}.app"
+APP_BUNDLE="${DISPLAY_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-INSTALLER_TITLE="${APP_NAME_UPPER} ${APP_VERSION}"
+INSTALLER_TITLE="${DISPLAY_NAME} ${APP_VERSION}"
 
 PKG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.pkg"
 DMG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.dmg"
-VOL_NAME="Install ${APP_NAME_UPPER}"
+VOL_NAME="Install ${DISPLAY_NAME}"
 
 echo "delete old files"
 rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts CrossDesk_dmg_temp
@@ -75,10 +76,10 @@ rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scri
 mkdir -p build_pkg_temp
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
-cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/${APP_NAME_UPPER}"
+cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/${APP_EXECUTABLE}"
 cp "$(dirname "${EXECUTABLE_PATH}")/crossdesk_updater" "${MACOS_DIR}/crossdesk_updater"
 chmod +x "${MACOS_DIR}/crossdesk_updater"
-chmod +x "${MACOS_DIR}/${APP_NAME_UPPER}"
+chmod +x "${MACOS_DIR}/${APP_EXECUTABLE}"
 
 if [ -f "${ICON_PATH}" ]; then
     cp "${ICON_PATH}" "${RESOURCES_DIR}/crossedesk.icns"
@@ -94,9 +95,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>${APP_NAME_UPPER}</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundleDisplayName</key>
-    <string>${APP_NAME_UPPER}</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundleIdentifier</key>
     <string>${IDENTIFIER}</string>
     <key>CFBundleVersion</key>
@@ -104,7 +105,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${APP_VERSION}</string>
     <key>CFBundleExecutable</key>
-    <string>${APP_NAME_UPPER}</string>
+    <string>${APP_EXECUTABLE}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     ${ICON_KEY}
@@ -128,9 +129,11 @@ find "${APP_BUNDLE}" -name '._*' -delete
 echo ".app created successfully."
 
 mkdir -p build_pkg_scripts
-install -m 0755 "${SCRIPT_DIR}/autostart_postinstall.sh" build_pkg_scripts/postinstall
+install -m 0755 "${SCRIPT_DIR}/rustdesk_preinstall.sh" build_pkg_scripts/preinstall
+install -m 0755 "${SCRIPT_DIR}/rustdesk_postinstall.sh" build_pkg_scripts/postinstall
+install -m 0755 "${SCRIPT_DIR}/autostart_postinstall.sh" build_pkg_scripts/autostart_postinstall.sh
 if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
-    install -m 0755 "${SCRIPT_DIR}/tcc_migration_preinstall.sh" build_pkg_scripts/preinstall
+    install -m 0755 "${SCRIPT_DIR}/tcc_migration_preinstall.sh" build_pkg_scripts/tcc_migration_preinstall.sh
 fi
 
 mkdir -p build_pkg_resources
@@ -160,23 +163,29 @@ cat > build_pkg_resources/welcome.html <<EOF
 </head>
 <body>
     <h1>欢迎安装 ${INSTALLER_TITLE}</h1>
-    <p>CrossDesk 需要 macOS ${MACOS_MIN_VERSION} 或更高版本，将安装到“应用程序”文件夹。</p>
-    <p>安装包自带虚拟麦克风。要在这台 Mac 上使用控制端的麦克风，请在会议或录音应用中选择 CrossDesk Microphone。</p>
-    <p>首次启动时，CrossDesk 会引导你在系统设置中授予必要权限，包括辅助功能、录屏与系统录音等。</p>
-    <p>正式签名版本正常升级时会保留已有权限。从未签名或 ad-hoc 旧版升级后，请退出旧版并启动新版。新版会迁移当前用户的录屏与辅助功能授权，并引导你重新授权。如需重试，可在 CrossDesk 的“设置 → 常规 → 隐私保护”中点击“管理系统权限”。</p>
-    <p>安装完成后，请从“应用程序”文件夹启动 CrossDesk。</p>
+    <p>${DISPLAY_NAME} 需要 macOS ${MACOS_MIN_VERSION} 或更高版本，将安装到“应用程序”文件夹。</p>
+    <p>安装包自带虚拟麦克风。要在这台 Mac 上使用控制端的麦克风，请在会议或录音应用中选择 RustDesk Microphone。</p>
+    <p>首次启动时，${DISPLAY_NAME} 会引导你在系统设置中授予必要权限，包括辅助功能、录屏与系统录音等。</p>
+    <p>正式签名版本正常升级时会保留已有权限。从未签名或 ad-hoc 旧版升级后，请退出旧版并启动新版。新版会迁移当前用户的录屏与辅助功能授权，并引导你重新授权。如需重试，可在 ${DISPLAY_NAME} 的“设置 → 常规 → 隐私保护”中点击“管理系统权限”。</p>
+    <p>安装完成后，请从“应用程序”文件夹启动 ${DISPLAY_NAME}。</p>
 </body>
 </html>
 EOF
 
 echo "building pkg..."
+mkdir -p build_pkg_temp/payload
+ditto "${APP_BUNDLE}" "build_pkg_temp/payload/${APP_BUNDLE}"
+pkgbuild --analyze --root build_pkg_temp/payload build_pkg_temp/components.plist
+/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' build_pkg_temp/components.plist
 pkgbuild \
+  --root build_pkg_temp/payload \
+  --component-plist build_pkg_temp/components.plist \
   --identifier "${IDENTIFIER}" \
   --version "${APP_VERSION}" \
   --install-location "/Applications" \
-  --component "${APP_BUNDLE}" \
   --scripts build_pkg_scripts \
   build_pkg_temp/${APP_NAME}-component.pkg
+rm -rf build_pkg_temp/payload
 
 cp "${RESOURCES_DIR}/CrossDeskMicrophone.pkg" build_pkg_temp/CrossDeskMicrophone.pkg
 cat > build_pkg_temp/Distribution <<EOF
@@ -237,7 +246,7 @@ if [ -f "${ICON_PATH}" ]; then
     sips -s format png "${TEMP_ICON_DIR}/icon.icns" --out "${TEMP_ICON_DIR}/icon.png" 2>/dev/null || true
     
     # Method: Use osascript to set file icon (works on macOS)
-    osascript <<APPLESCRIPT
+    if osascript <<APPLESCRIPT
 use framework "Foundation"
 use framework "AppKit"
 
@@ -249,7 +258,7 @@ set workspace to current application's NSWorkspace's sharedWorkspace()
 workspace's setIcon:iconImage forFile:(POSIX path of targetPath) options:0
 APPLESCRIPT
 
-    if [ $? -eq 0 ]; then
+    then
         echo "Custom icon set successfully for ${PKG_NAME}"
     else
         echo "Warning: Failed to set custom icon (this is optional)"

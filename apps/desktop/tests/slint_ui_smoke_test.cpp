@@ -737,16 +737,17 @@ bool VerifyWorkbenchActions() {
   window->on_connect_requested([&](slint::SharedString id) {
     if (id == "987 654 321") ++connections;
   });
-  click(width / 2 - 48, 150);
-  click(width / 2 - 98, 184);
-  click(width / 2 - 68, 184);
-  click(width / 2 - 38, 184);
+  const float local_right = 20 + (width - 56) * 0.46f;
+  click(local_right - 40, 158);
+  click(local_right - 90, 192);
+  click(local_right - 60, 192);
+  click(local_right - 30, 192);
   if (copies != 1 || visibility_changes != 1 || refreshes != 1 ||
       !window->get_reset_password_open()) return false;
   window->set_reset_password_open(false);
   window->set_password_change_pending(true);
-  click(width / 2 - 68, 184);
-  click(width / 2 - 38, 184);
+  click(local_right - 60, 192);
+  click(local_right - 30, 192);
   if (refreshes != 1 || window->get_reset_password_open()) return false;
   click(width * 0.75f - 6, 216);
   // Space activates the focused primary button; pending state blocks repeats.
@@ -772,7 +773,7 @@ bool VerifyWorkbenchActions() {
   window->set_gallery_settings_error("");
   window->set_settings_open(false);
   // DeskHub follows the ID/IP mode switch when direct IP connections are enabled.
-  click(window->get_ip_direct_enabled() ? 204 : 60, 20);
+  click(window->get_ip_direct_enabled() ? 312 : 168, 20);
   if (!gallery_opened) return false;
   crossdesk::ui::RecentConnection device{};
   device.remote_id = "987654321";
@@ -785,7 +786,7 @@ bool VerifyWorkbenchActions() {
   window->on_recent_connect([&](slint::SharedString id) {
     recent_connected = id == "987654321";
   });
-  click(100, 344);
+  click(100, 352);
   if (!recent_connected) return false;
   bool password_submitted = false, cancelled = false;
   window->on_connection_submit_password([&](slint::SharedString value, bool) {

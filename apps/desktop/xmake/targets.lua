@@ -777,7 +777,7 @@ function setup_targets()
             add_includedirs("apps/desktop/src/platform/windows/service")
         elseif is_os("macosx") then
             add_files("apps/desktop/resources/macos/crossdesk.icns",
-                "apps/desktop/resources/macos/status_item.svg",
+                "apps/desktop/resources/macos/rustdesk-status.png",
                 {rule = "utils.bin2c", nozeroend = true})
             add_files("apps/desktop/src/platform/macos/gui/runtime/*.mm",
                 "apps/desktop/src/platform/macos/gui/tray/*.mm",

@@ -198,18 +198,12 @@ component ControlBarButton inherits Rectangle {
             source: @image-url("icons/circle-white.svg");
             image-fit: contain;
         }
-        // Keep the mark inside the circular plate without rounded clipping,
-        // which is unsupported by the software renderer. The source app icon
-        // includes a square white plate around this 104 x 76 px mark area.
         Image {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            // Keep the mark at 24px while giving the white plate more room.
             width: 24px * root.logo-scale;
-            height: self.width * 76 / 104;
-            source: @image-url("../../../resources/linux/crossdesk_128x128.png");
-            source-clip-x: 12; source-clip-y: 26;
-            source-clip-width: 104; source-clip-height: 76;
+            height: self.width;
+            source: @image-url("icons/rustdesk.svg");
             image-fit: contain;
         }
     }
@@ -384,9 +378,9 @@ component VideoSettingRow inherits StreamSettingRow {
 }
 
 export component StreamWindow inherits Window {
-    in property <string> session-title: "CrossDesk";
+    in property <string> session-title: "RustDesk";
     title: root.session-title;
-    icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
+    icon: @image-url("icons/rustdesk.svg");
     preferred-width: 1280px;
     preferred-height: 720px + (root.custom-titlebar ? 32px : 0px);
     min-width: 640px;
@@ -1683,7 +1677,7 @@ export component StreamWindow inherits Window {
                         y: root.stats-header-height + index * stats-table.row-height;
                         width: parent.width;
                         height: stats-table.row-height;
-                        background: index == root.stats-rows.length - 1 ? #edf4ff : transparent;
+                        background: index == root.stats-rows.length - 1 ? #e4efff : transparent;
                         border-radius: UiRadius.control;
                         Text {
                             x: 4px;
@@ -2262,7 +2256,7 @@ export component StreamWindow inherits Window {
                                     y: 0px;
                                     width: parent.width * max(0, min(1, entry.progress));
                                     height: parent.height;
-                                    background: #2463c7;
+                                    background: #006be8;
                                     border-radius: 3px;
                                 }
                             }
