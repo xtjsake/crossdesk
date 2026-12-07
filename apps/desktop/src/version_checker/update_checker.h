@@ -27,15 +27,17 @@ class UpdateChecker {
   using TimePoint = Clock::time_point;
   using Fetch = std::function<std::optional<VersionInfo>()>;
   enum class Status { Idle, Checking, UpToDate, Available, Failed };
+  enum class Schedule { Automatic, ManualOnly };
 
   explicit UpdateChecker(std::string current_version,
-                         Fetch fetch = CheckUpdate);
+                         Fetch fetch = CheckUpdate,
+                         Schedule schedule = Schedule::Automatic);
   ~UpdateChecker();
 
   // Manual requests bypass the schedule, but share an already running check.
   bool RequestCheck(TimePoint now = Clock::now());
-  // Starts due checks and consumes ready results without blocking. Returns true
-  // when a result was consumed; failure leaves the last successful info intact.
+  // Starts due checks when scheduled and consumes ready results without blocking.
+  // Returns true when a result was consumed; failure preserves the latest info.
   bool Poll(TimePoint now = Clock::now());
   void Stop();
 
@@ -48,6 +50,7 @@ class UpdateChecker {
 
   std::string current_version_;
   Fetch fetch_;
+  Schedule schedule_;
   std::future<std::optional<VersionInfo>> pending_;
   std::optional<VersionInfo> latest_;
   TimePoint next_check_{};

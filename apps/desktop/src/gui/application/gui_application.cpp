@@ -1420,7 +1420,12 @@ int GuiApplication::Run(bool login_launch) {
   LOG_INFO("Slint backend: {}; {}", backend.backend, backend.diagnostic);
 #endif
   InitializeModules();
+#if defined(CROSSDESK_RUSTDESK_DESKTOP)
+  update_checker_ = std::make_unique<UpdateChecker>(
+      CROSSDESK_VERSION, CheckUpdate, UpdateChecker::Schedule::ManualOnly);
+#else
   update_checker_ = std::make_unique<UpdateChecker>(CROSSDESK_VERSION);
+#endif
 #if CROSSDESK_HAS_UPDATER
   updater_ = std::make_unique<updater::Controller>(path_manager_->GetCachePath());
 #endif
@@ -3998,6 +4003,10 @@ void GuiApplication::SyncMainWindow() {
     ui_->main->set_offline_warning(UiText(offline_warning_text_));
     show_offline_warning_window_ = false;
   }
+
+  // The customized desktop keeps both history tabs empty. History also backs
+  // saved credentials and device names, so leave it available to those callers.
+  if (ui_->main->get_rustdesk_desktop()) return;
 
   // Keep this filter separate from DeskHub's current group, keyed by name so
   // adding/removing groups does not silently select a different one by index.
@@ -7083,8 +7092,9 @@ void GuiApplication::GalleryAction(const std::string& action,
   };
   if (action == "recent-open") {
     ReleaseControl();
-    need_to_send_recent_connections_ = true;
     ui_->wall->set_gallery_notice("");
+    if (ui_->main->get_rustdesk_desktop()) return;
+    need_to_send_recent_connections_ = true;
     const int group_index = ui_->wall->get_gallery_group_index();
     ui_->wall->set_gallery_import_group(UiText(
         group_index > 0 && group_index <= int(wall.groups.size())

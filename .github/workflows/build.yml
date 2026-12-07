@@ -57,7 +57,7 @@ jobs:
         id: version
         shell: bash
         env:
-          PATCH_NUMBER: ${{ inputs.patch || (github.ref_name == 'codex/rustdesk-macos-arm64' && '2') || '0' }}
+          PATCH_NUMBER: ${{ inputs.patch || (github.ref_name == 'codex/rustdesk-macos-arm64' && '3') || '0' }}
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
           if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
@@ -326,10 +326,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash .github/scripts/setup_macos_signing.sh
 
-      - name: Test ARM64 desktop UI
+      - name: Test ARM64 desktop
         if: matrix.arch == 'arm64' && !startsWith(github.ref, 'refs/tags/')
         run: |
-          for test in slint_ui_smoke_test slint_stream_render_test slint_popup_render_test; do
+          for test in slint_ui_smoke_test slint_stream_render_test slint_popup_render_test update_checker_test; do
             xmake build "$test"
             xmake run "$test"
           done

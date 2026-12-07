@@ -152,11 +152,38 @@ bool TestStopDuringFetch() {
                     !checker.RequestCheck());
 }
 
+bool TestManualOnly() {
+  std::atomic<int> calls{0};
+  UpdateChecker checker("1.0.0", [&]() -> std::optional<VersionInfo> {
+    if (++calls == 1) return std::nullopt;
+    return VersionInfo{"1.1.0"};
+  }, UpdateChecker::Schedule::ManualOnly);
+
+  const TimePoint now{};
+  checker.Poll(now);
+  checker.Poll(now + 24h);
+  bool ok = Expect("manual-only checker stays idle at startup and after wake",
+                   checker.status() == Status::Idle && calls == 0);
+  ok &= Expect("manual check can still run", checker.RequestCheck(now + 24h));
+  ok &= Complete(checker, now + 24h);
+  checker.Poll(now + 48h);
+  ok &= Expect("failed manual check does not retry in the background",
+               checker.status() == Status::Failed && calls == 1);
+
+  ok &= Expect("manual retry is available", checker.RequestCheck(now + 48h));
+  ok &= Complete(checker, now + 48h);
+  checker.Poll(now + 72h);
+  ok &= Expect("successful manual check does not schedule another",
+               checker.status() == Status::Available && calls == 2);
+  return ok;
+}
+
 }  // namespace
 
 int main() {
   bool ok = TestAsyncAndSchedule();
   ok &= TestRetryAndCachedResult();
   ok &= TestStopDuringFetch();
+  ok &= TestManualOnly();
   return ok ? 0 : 1;
 }
