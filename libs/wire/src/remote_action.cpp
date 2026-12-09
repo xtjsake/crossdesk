@@ -2,6 +2,7 @@
 #include <display_resolution_preferences.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,6 +41,25 @@ bool ReadInteger(const json& object, const char* key, int64_t min,
     return false;
   result = value.get<int64_t>();
   return result >= min && result <= max;
+}
+
+bool ReadCursorImageId(const json& value, uint64_t& id) {
+  if (value.is_number_unsigned()) {
+    id = value.get<uint64_t>();
+    return true;
+  }
+  if (!value.is_string()) return false;
+  const auto& text = value.get_ref<const std::string&>();
+  const auto end = text.data() + text.size();
+  const auto parsed = std::from_chars(text.data(), end, id);
+  return parsed.ec == std::errc{} && parsed.ptr == end;
+}
+
+bool ValidCursorImage(const CursorImage& image) {
+  return image.image_id != 0 && image.width > 0 && image.height > 0 &&
+         image.width <= kMaxCursorImageEdge && image.height <= kMaxCursorImageEdge &&
+         std::isfinite(image.scale_factor) && image.scale_factor > 0 &&
+         !image.data.empty() && image.data.size() <= kMaxCursorImageBase64;
 }
 
 bool ReadMouseDelta(const json& mouse, const char* key, float& delta) {
@@ -107,14 +127,24 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_video_codec_status = false;
   info.supports_text_input = false;
   info.supports_native_touch = false;
+  info.supports_native_pen = false;
+  info.uses_wayland_pointer = false;
+  info.wayland_share_ended = false;
   info.supports_relative_mouse = false;
+  info.supports_precise_wheel = false;
+  info.supports_display_windows = false;
+  info.supports_display_input = false;
+  info.supports_separate_display_cursor = false;
+  info.display_windows_reported = false;
   info.supports_deskhub_preview = false;
   info.supports_deskhub_resolution = false;
   info.supports_deskhub_fps15 = false;
   info.supports_deskhub_bandwidth = false;
   info.supports_file_browser = false;
+  info.supports_chunked_clipboard_text = false;
   info.supports_file_clipboard = false;
   info.file_clipboard_version = 0;
+  info.supports_cursor_image = false;
 }
 
 void CopyHostName(HostInfo& info, const std::string& host_name) {
@@ -240,7 +270,15 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
             !std::isfinite(p.x) || !std::isfinite(p.y) ||
             p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return {};
         used |= 1u << p.id;
-        points.push_back({p.id, int(p.phase), p.x, p.y});
+        if (p.pen) {
+          const auto& pen = *p.pen;
+          if (action.contacts.size() != 1 || !std::isfinite(pen.pressure) ||
+              pen.pressure < 0 || pen.pressure > 1 || pen.tilt_x < -90 || pen.tilt_x > 90 ||
+              pen.tilt_y < -90 || pen.tilt_y > 90 || (pen.flags & ~(pen_barrel | pen_eraser))) return {};
+          points.push_back({p.id, int(p.phase), p.x, p.y, pen.pressure, pen.tilt_x, pen.tilt_y, pen.flags});
+        } else {
+          points.push_back({p.id, int(p.phase), p.x, p.y});
+        }
       }
       object["contacts"] = std::move(points);
       object["display"] = action.touch_display;
@@ -251,12 +289,21 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
                          {"y", action.m.y},
                          {"s", action.m.s},
                          {"flag", action.m.flag}};
+      if ((action.m.flag == MouseFlag::wheel_vertical || action.m.flag == MouseFlag::wheel_horizontal)
+          && action.m.wheel_delta != 0) {
+        object["mouse"]["wheel_delta"] = action.m.wheel_delta;
+      }
       if (action.m.relative) {
         object["mouse"]["relative"] = true;
         if (action.m.flag == MouseFlag::move) {
           object["mouse"]["dx"] = action.m.dx;
           object["mouse"]["dy"] = action.m.dy;
         }
+      }
+      if (action.mouse_display != -1) {
+        if (action.m.relative || action.mouse_display < 0 ||
+            action.mouse_display >= kMaxResolutionDisplays) return {};
+        object["mouse"]["display"] = action.mouse_display;
       }
       if (action.pointer_sequence) object["mouse"]["seq"] = action.pointer_sequence;
       break;
@@ -299,9 +346,25 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
            {"position_update", action.cs.position_update},
            {"render_mode", static_cast<int>(action.cs.render_mode)},
            {"hidden_reason", static_cast<int>(action.cs.hidden_reason)}};
+      if (action.cs.image_id != 0)
+        object["cursor_state"]["image_id"] = std::to_string(action.cs.image_id);
       break;
+    case ControlType::cursor_image: {
+      const auto& image = action.cursor_bitmap;
+      if (!ValidCursorImage(image) || image.hotspot_x < 0 || image.hotspot_y < 0 ||
+          image.hotspot_x > int32_t(image.width) || image.hotspot_y > int32_t(image.height))
+        return {};
+      object.update({{"image_id", std::to_string(image.image_id)},
+                     {"width", image.width}, {"height", image.height},
+                     {"hotspot_x", image.hotspot_x}, {"hotspot_y", image.hotspot_y},
+                     {"scale_factor", image.scale_factor}, {"encoding", "png"},
+                     {"data", image.data}});
+      break;
+    }
     case ControlType::video_codec_status:
       object["video_codec"] = {{"encoder", action.vcs.encoder}};
+      if (action.vcs.hevc_timeout_stream[0])
+        object["video_codec"]["hevc_timeout_stream"] = action.vcs.hevc_timeout_stream;
       break;
     case ControlType::display_resolution:
     case ControlType::display_resolution_status: {
@@ -330,10 +393,19 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
     case ControlType::audio_capture:
       object["audio_capture"] = action.a;
       break;
+    case ControlType::disconnect_lock_request:
+    case ControlType::disconnect_lock_result:
+      object["request_id"] = action.lock_request_id;
+      if (action.type == ControlType::disconnect_lock_result) object["accepted"] = action.lock_accepted;
+      break;
     case ControlType::microphone_request:
     case ControlType::microphone_status:
       object["microphone"] = {{"request_id", action.microphone.request_id},
                               {"state", static_cast<int>(action.microphone.state)}};
+      break;
+    case ControlType::display_windows:
+      object["displays"] = action.window_displays;
+      if (action.separate_display_cursor) object["separate_cursor"] = true;
       break;
     case ControlType::display_id:
       object["display_id"] = action.d;
@@ -384,14 +456,27 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_video_codec_status", action.i.supports_video_codec_status},
           {"supports_text_input", action.i.supports_text_input},
           {"supports_native_touch", action.i.supports_native_touch},
+          {"supports_native_pen", action.i.supports_native_pen},
+          {"supports_display_windows", action.i.supports_display_windows},
+          {"supports_display_input", action.i.supports_display_input},
+          {"supports_separate_display_cursor", action.i.supports_separate_display_cursor},
           {"supports_relative_mouse", action.i.supports_relative_mouse},
+          {"supports_precise_wheel", action.i.supports_precise_wheel},
           {"supports_deskhub_preview", action.i.supports_deskhub_preview},
           {"supports_deskhub_resolution", action.i.supports_deskhub_resolution},
           {"supports_deskhub_fps15", action.i.supports_deskhub_fps15},
           {"supports_deskhub_bandwidth", action.i.supports_deskhub_bandwidth},
           {"supports_file_browser", action.i.supports_file_browser},
+          {"supports_chunked_clipboard_text", action.i.supports_chunked_clipboard_text},
           {"supports_file_clipboard", action.i.supports_file_clipboard},
-          {"file_clipboard_version", action.i.file_clipboard_version}};
+          {"file_clipboard_version", action.i.file_clipboard_version},
+          {"supports_cursor_image", action.i.supports_cursor_image}};
+      if (action.lock_on_disconnect.has_value()) {
+        object["host_info"]["lock_on_disconnect"] = *action.lock_on_disconnect;
+        if (action.other_controllers_connected) object["host_info"]["other_controllers_connected"] = true;
+      }
+      if (action.i.uses_wayland_pointer) object["host_info"]["uses_wayland_pointer"] = true;
+      if (action.i.wayland_share_ended) object["host_info"]["wayland_share_ended"] = true;
       if (!action.display_resolutions.empty())
         object["host_info"]["display_resolutions"] =
             DisplayResolutionsJson(action.display_resolutions);
@@ -442,15 +527,22 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.contacts.clear();
         uint32_t used = 0;
         for (const auto& p : points) {
-          if (!p.is_array() || p.size() != 4 || !p[0].is_number_integer() ||
+          if (!p.is_array() || (p.size() != 4 && p.size() != 8) || !p[0].is_number_integer() ||
               !p[1].is_number_integer() || p[0] < 0 || p[0] > 31 ||
               p[1] < 0 || p[1] > 3 || !p[2].is_number() || !p[3].is_number() ||
               p[2] < 0 || p[2] > 1 || p[3] < 0 || p[3] > 1) return false;
           const int id = p[0].get<int>();
           if (used & (1u << id)) return false;
           used |= 1u << id;
-          output.contacts.push_back({id, TouchPhase(p[1].get<int>()),
-                                     p[2].get<float>(), p[3].get<float>()});
+          TouchContact contact{id, TouchPhase(p[1].get<int>()), p[2].get<float>(), p[3].get<float>()};
+          if (p.size() == 8) {
+            if (points.size() != 1 || !p[4].is_number() || p[4] < 0 || p[4] > 1 ||
+                !p[5].is_number_integer() || p[5] < -90 || p[5] > 90 ||
+                !p[6].is_number_integer() || p[6] < -90 || p[6] > 90 ||
+                !p[7].is_number_integer() || p[7] < 0 || p[7] > (pen_barrel | pen_eraser)) return false;
+            contact.pen = PenSample{p[4].get<float>(), p[5].get<int>(), p[6].get<int>(), p[7].get<int>()};
+          }
+          output.contacts.push_back(contact);
         }
         break;
       }
@@ -460,8 +552,21 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.m.x = mouse.at("x").get<float>();
         output.m.y = mouse.at("y").get<float>();
         output.m.s = mouse.at("s").get<int>();
-        output.m.flag = static_cast<MouseFlag>(mouse.at("flag").get<int>());
+        int64_t flag = 0;
+        if (!ReadInteger(mouse, "flag", MouseFlag::move, MouseFlag::wheel_horizontal, flag))
+          return false;
+        output.m.flag = static_cast<MouseFlag>(flag);
+        int64_t wheel_delta = 0;
+        if (mouse.contains("wheel_delta") &&
+            ((flag != MouseFlag::wheel_vertical && flag != MouseFlag::wheel_horizontal) ||
+             !ReadInteger(mouse, "wheel_delta", INT16_MIN, INT16_MAX, wheel_delta)))
+          return false;
+        output.m.wheel_delta = static_cast<int>(wheel_delta);
         output.m.relative = mouse.value("relative", false);
+        int64_t display = -1;
+        if (mouse.contains("display") && (output.m.relative ||
+            !ReadInteger(mouse, "display", 0, kMaxResolutionDisplays - 1, display))) return false;
+        output.mouse_display = static_cast<int>(display);
         if (!ReadMouseDelta(mouse, "dx", output.m.dx) ||
             !ReadMouseDelta(mouse, "dy", output.m.dy)) return false;
         break;
@@ -499,12 +604,40 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.ks.pressed_count = count;
         break;
       }
+      case ControlType::cursor_image: {
+        if (json_string.size() > kMaxCursorImageBase64 + 1024 ||
+            object.at("encoding") != "png")
+          return false;
+        CursorImage image;
+        int64_t width, height, x, y;
+        if (!ReadCursorImageId(object.at("image_id"), image.image_id) ||
+            !ReadInteger(object, "width", 1, kMaxCursorImageEdge, width) ||
+            !ReadInteger(object, "height", 1, kMaxCursorImageEdge, height) ||
+            !ReadInteger(object, "hotspot_x", INT32_MIN, INT32_MAX, x) ||
+            !ReadInteger(object, "hotspot_y", INT32_MIN, INT32_MAX, y))
+          return false;
+        image.width = uint32_t(width);
+        image.height = uint32_t(height);
+        image.hotspot_x = int32_t(std::clamp(x, int64_t{0}, width));
+        image.hotspot_y = int32_t(std::clamp(y, int64_t{0}, height));
+        image.scale_factor = object.value("scale_factor", 1.0f);
+        image.data = object.at("data").get<std::string>();
+        if (!ValidCursorImage(image)) return false;
+        output.cursor_bitmap = std::move(image);
+        break;
+      }
       case ControlType::cursor_state: {
         const auto& cursor_state_object = object.at("cursor_state");
         const int shape = cursor_state_object.at("shape").get<int>();
         if (shape < static_cast<int>(RemoteCursorShape::default_cursor) ||
             shape > static_cast<int>(RemoteCursorShape::nwse_resize)) {
           return false;
+        }
+        output.cs.image_id = 0;
+        if (const auto id = cursor_state_object.find("image_id");
+            id != cursor_state_object.end()) {
+          uint64_t parsed_id = 0;
+          if (ReadCursorImageId(*id, parsed_id)) output.cs.image_id = parsed_id;
         }
         output.cs.seq = cursor_state_object.at("seq").get<uint32_t>();
         output.cs.visible = cursor_state_object.at("visible").get<bool>();
@@ -555,6 +688,10 @@ bool RemoteAction::FromJson(const std::string& json_string,
               return c < 32 || c > 126;
             })) return false;
         std::memcpy(output.vcs.encoder, encoder.c_str(), encoder.size() + 1);
+        const auto stream = object.at("video_codec").value("hevc_timeout_stream", std::string{});
+        if (stream.size() >= sizeof(output.vcs.hevc_timeout_stream) ||
+            stream.find('\0') != std::string::npos) return false;
+        std::memcpy(output.vcs.hevc_timeout_stream, stream.c_str(), stream.size() + 1);
         break;
       }
       case ControlType::video_settings:
@@ -580,6 +717,14 @@ bool RemoteAction::FromJson(const std::string& json_string,
       case ControlType::audio_capture:
         output.a = object.at("audio_capture").get<bool>();
         break;
+      case ControlType::disconnect_lock_request:
+      case ControlType::disconnect_lock_result: {
+        int64_t id;
+        if (!ReadInteger(object, "request_id", 1, UINT32_MAX, id)) return false;
+        output.lock_request_id = static_cast<uint32_t>(id);
+        output.lock_accepted = output.type == ControlType::disconnect_lock_result && object.at("accepted").get<bool>();
+        break;
+      }
       case ControlType::microphone_request:
       case ControlType::microphone_status: {
         const auto& mic = object.at("microphone");
@@ -589,6 +734,21 @@ bool RemoteAction::FromJson(const std::string& json_string,
         if (!ReadInteger(mic, "request_id", 1, UINT32_MAX, id) ||
             !ReadInteger(mic, "state", 0, static_cast<int>(max_state), state)) return false;
         output.microphone = {static_cast<uint32_t>(id), static_cast<MicrophoneState>(state)};
+        break;
+      }
+      case ControlType::display_windows: {
+        const auto& displays = object.at("displays");
+        if (!displays.is_array() || displays.size() > kMaxResolutionDisplays) return false;
+        std::vector<int> slots;
+        for (const auto& value : displays) {
+          if (!value.is_number_integer() || value < 0 || value >= kMaxResolutionDisplays)
+            return false;
+          slots.push_back(value.get<int>());
+        }
+        std::sort(slots.begin(), slots.end());
+        if (std::adjacent_find(slots.begin(), slots.end()) != slots.end()) return false;
+        output.window_displays = std::move(slots);
+        output.separate_display_cursor = object.value("separate_cursor", false);
         break;
       }
       case ControlType::display_id:
@@ -646,6 +806,10 @@ bool RemoteAction::FromJson(const std::string& json_string,
         ResetHostInfo(output.i);
         owns_host_info = true;
         const auto& host_info_object = object.at("host_info");
+        output.lock_on_disconnect.reset();
+        if (auto it = host_info_object.find("lock_on_disconnect"); it != host_info_object.end() && it->is_boolean())
+          output.lock_on_disconnect = it->get<bool>();
+        output.other_controllers_connected = host_info_object.value("other_controllers_connected", json{}) == true;
         // A corrupt optional preference must not prevent a connection.
         if (const auto preferences = host_info_object.find("preferred_display_resolutions");
             preferences != host_info_object.end())
@@ -675,6 +839,14 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.i.supports_text_input =
             host_info_object.value("supports_text_input", false);
         output.i.supports_native_touch = host_info_object.value("supports_native_touch", false);
+        output.i.supports_native_pen = host_info_object.value("supports_native_pen", false);
+        output.i.uses_wayland_pointer = host_info_object.value("uses_wayland_pointer", false);
+        output.i.wayland_share_ended = host_info_object.value("wayland_share_ended", false);
+        output.i.supports_display_input = host_info_object.value("supports_display_input", false);
+        output.i.supports_separate_display_cursor = host_info_object.value("supports_separate_display_cursor", false);
+        output.i.display_windows_reported = host_info_object.contains("supports_display_windows");
+        output.i.supports_display_windows = host_info_object.value("supports_display_windows", false);
+        output.i.supports_precise_wheel = host_info_object.value("supports_precise_wheel", false);
         output.i.supports_relative_mouse =
             host_info_object.value("supports_relative_mouse", false);
         output.i.supports_high_frame_rate =
@@ -694,9 +866,12 @@ bool RemoteAction::FromJson(const std::string& json_string,
             host_info_object.value("supports_deskhub_bandwidth", false);
         output.i.supports_file_browser =
             host_info_object.value("supports_file_browser", false);
+        output.i.supports_chunked_clipboard_text =
+            host_info_object.value("supports_chunked_clipboard_text", false);
         output.i.supports_file_clipboard =
             host_info_object.value("supports_file_clipboard", false);
         output.i.file_clipboard_version = host_info_object.value("file_clipboard_version", 0);
+        output.i.supports_cursor_image = host_info_object.value("supports_cursor_image", false);
         const std::string host_name =
             host_info_object.at("host_name").get<std::string>();
         CopyHostName(output.i, host_name);

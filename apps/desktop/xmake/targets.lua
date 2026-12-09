@@ -69,10 +69,9 @@ function setup_targets()
         end
     rule_end()
 
-    -- Amyuni usbmmidd_v2 virtual display driver for headless Windows hosts.
-    -- The installer and the portable archive pick it up from the target
-    -- directory; the runtime looks for it next to the executables.
-    local function copy_usbmmidd_package(target)
+    -- Both Windows distributions carry the display driver and the original
+    -- VB-Audio ZIP next to CrossDesk.exe for offline, on-demand installation.
+    local function copy_windows_driver_packages(target)
         if not target:is_plat("windows") then
             return
         end
@@ -83,6 +82,7 @@ function setup_targets()
         local destination = path.join(target:targetdir(), "usbmmidd_v2")
         os.tryrm(destination)
         os.cp(source, destination)
+        os.cp(path.join(os.projectdir(), "apps/desktop/resources/windows/VBCABLE_Driver_Pack46.zip"), target:targetdir())
     end
 
     local crossdesk_windows_resource = "apps/desktop/resources/windows/crossdesk.rc"
@@ -95,6 +95,7 @@ function setup_targets()
         add_rules("crossdesk.build_identity")
         add_packages("spdlog", {public = true})
         add_files("apps/desktop/src/log/rd_log.cpp")
+        add_includedirs("apps/desktop/src/common")
         add_includedirs("apps/desktop/src/log", {public = true})
 
     -- MiniRTC owns a target named "common". Reusing it merges the two targets
@@ -108,6 +109,20 @@ function setup_targets()
             add_syslinks("Advapi32", {public = true})
         end
 
+    target("desktop_credentials")
+        set_kind("static")
+        add_packages("openssl3", {public = true})
+        add_includedirs("apps/desktop/src/common", {public = true})
+        add_files("apps/desktop/src/common/credential_store.cpp")
+        if is_os("macosx") then
+            add_files("apps/desktop/src/platform/macos/credential_store.mm", {mxxflags = "-fobjc-arc"})
+            add_frameworks("Foundation", "Security", {public = true})
+        elseif is_os("windows") then
+            add_syslinks("Advapi32", {public = true})
+        elseif is_os("linux") then
+            add_syslinks("dl", {public = true})
+        end
+
     target("desktop_common")
         set_kind("object")
         add_deps("rd_log", "crossdesk_wire")
@@ -115,7 +130,8 @@ function setup_targets()
         add_packages("concurrentqueue")
         add_files("apps/desktop/src/common/*.cpp")
         remove_files("apps/desktop/src/common/private_file.cpp")
-        add_deps("private_file")
+        remove_files("apps/desktop/src/common/credential_store.cpp")
+        add_deps("private_file", "desktop_credentials")
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/system_info.cpp",
                 "apps/desktop/src/platform/windows/screen_lock.cpp",
@@ -127,15 +143,17 @@ function setup_targets()
                 "apps/desktop/src/platform/macos/screen_lock.cpp",
                 "apps/desktop/src/platform/macos/desktop_automation.mm")
             add_files("apps/desktop/src/platform/macos/drop_directory.mm", {mxxflags = "-fobjc-arc"})
-            add_frameworks("AppKit", "ApplicationServices", {public = true})
+            add_frameworks("AppKit", "ApplicationServices", "Security", "CoreFoundation", {public = true})
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/system_info.cpp",
                 "apps/desktop/src/platform/linux/screen_lock.cpp",
                 "apps/desktop/src/platform/linux/desktop_automation.cpp",
                 "apps/desktop/src/platform/linux/common/*.cpp")
             add_includedirs("apps/desktop/src/platform/linux/common")
-            add_syslinks("Xi", "xcb", {public = true})
-            add_packages("atspi", {public = true})
+            add_syslinks("Xi", "xcb", "dl", {public = true})
+            -- libatspi uses the system GLib. Importing its pkg-config GLib link
+            -- would move MiniRTC's static GLib after its iconv and PCRE2 dependencies.
+            add_packages("atspi", {public = true, links = "atspi"})
             on_load(function (target)
                 if target:pkg("atspi") then target:add("defines", "CROSSDESK_HAS_ATSPI=1") end
             end)
@@ -188,6 +206,7 @@ function setup_targets()
             set_kind("binary")
             set_default(false)
             add_includedirs("apps/desktop/src/platform/macos/input",
+                "apps/desktop/src/platform/common/input",
                 "apps/desktop/src/device_controller", "apps/desktop/src/common",
                 "apps/desktop/src/log", "libs/wire/include")
             add_files("apps/desktop/tests/macos_keyboard_capturer_test.cpp")
@@ -198,7 +217,7 @@ function setup_targets()
         set_kind("binary")
         set_default(false)
         add_deps("crossdesk_wire")
-        add_includedirs("apps/desktop/src/common",
+        add_includedirs("apps/desktop/src/common", "apps/desktop/src/gui",
             "apps/desktop/src/gui/runtime")
         add_files("apps/desktop/tests/cursor_position_test.cpp")
 
@@ -267,6 +286,7 @@ function setup_targets()
             set_kind("binary")
             set_default(false)
             add_includedirs("apps/desktop/src/platform/macos/input",
+                "apps/desktop/src/platform/common/input",
                 "apps/desktop/src/device_controller", "apps/desktop/src/common",
                 "apps/desktop/src/log", "libs/wire/include")
             add_files("apps/desktop/tests/macos_keyboard_tap_state_test.cpp")
@@ -478,6 +498,7 @@ function setup_targets()
         add_files("apps/desktop/src/speaker_capturer/speaker_capture_controller.cpp")
         if is_os("windows") then
             add_packages("miniaudio")
+            add_syslinks("Mmdevapi", {public = true})
             add_files("apps/desktop/src/platform/windows/speaker_capturer/*.cpp")
             add_includedirs("apps/desktop/src/platform/windows/speaker_capturer")
         elseif is_os("macosx") then
@@ -506,7 +527,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/input/mouse",
                 "apps/desktop/src/platform/windows/input/keyboard",
                 "apps/desktop/src/platform/windows/input")
-            add_syslinks("Wtsapi32", {public = true})
+            add_syslinks("Wtsapi32", "oleacc", "oleaut32", "ole32", {public = true})
         elseif is_os("macosx") then
             add_frameworks("Carbon", {public = true})
             add_files("apps/desktop/src/platform/macos/input/mouse/*.cpp",
@@ -519,7 +540,7 @@ function setup_targets()
             add_files("apps/desktop/src/platform/linux/input/mouse/*.cpp",
                 "apps/desktop/src/platform/linux/input/keyboard/*.cpp",
                 "apps/desktop/src/platform/linux/input/device_controller_factory.cpp")
-            add_syslinks("Xi", {public = true})
+            add_syslinks("Xi", "xkbcommon", {public = true})
             add_includedirs("apps/desktop/src/platform/linux/input/mouse",
                 "apps/desktop/src/platform/linux/input/keyboard",
                 "apps/desktop/src/platform/linux/input",
@@ -595,9 +616,16 @@ function setup_targets()
     end
 
     target("config_center")
+        local proxy_port = tonumber(get_config("CROSSDESK_PUBLIC_PROXY_WSS_PORT") or "9099")
+        if not proxy_port or proxy_port % 1 ~= 0 or proxy_port < 1 or proxy_port > 65535 then
+            raise("CROSSDESK_PUBLIC_PROXY_WSS_PORT must be in 1..65535")
+        end
+        add_defines("CROSSDESK_PUBLIC_PROXY_WSS_PORT=" .. tostring(proxy_port))
         set_kind("object")
         add_packages("nlohmann_json")
-        add_deps("rd_log", "autostart")
+        add_deps("rd_log", "autostart", "private_file", "desktop_credentials")
+        if is_os("macosx") then add_frameworks("SystemConfiguration", {public = true}) end
+        if is_os("windows") then add_syslinks("winhttp", "crypt32", {public = true}) end
         if is_os("linux") then
             add_deps("linux_runtime_daemon")
         elseif is_os("windows") then
@@ -632,7 +660,18 @@ function setup_targets()
         add_includedirs("apps/desktop/src/gui/assets/localization",
             "apps/desktop/src/gui/assets/fonts", {public = true})
 
+    target("https_proxy")
+        set_kind("static")
+        add_files("apps/desktop/src/network/https_proxy.cpp")
+        add_includedirs("apps/desktop/src", {public = true})
+        if is_os("macosx") then
+            add_syslinks("curl", {public = true})
+        else
+            add_packages("libcurl", {public = true})
+        end
+
     target("updater_core")
+        add_deps("https_proxy")
         set_kind("static")
         add_packages("cpp-httplib", "openssl3", "nlohmann_json")
         add_deps("crossdesk_wire")
@@ -762,6 +801,8 @@ function setup_targets()
             add_files("apps/desktop/src/platform/windows/gui/application/unattended_application.cpp")
             add_files("apps/desktop/src/platform/windows/gui/application/local_host_application.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp")
+            add_files("apps/desktop/src/platform/windows/unlock/windows_unlock.cpp")
+            add_syslinks("Credui", "Crypt32", "Cfgmgr32", {public = true})
             add_syslinks("Wtsapi32", "Shell32", "Ole32")
             add_links("opengl32")
             add_syslinks("Comctl32", "Iphlpapi", "Ws2_32", "Advapi32", {public = true})
@@ -772,6 +813,9 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/gui/window_icons.cpp",
                 "apps/desktop/src/platform/windows/gui/window_fullscreen_shortcut.cpp",
                 "apps/desktop/src/platform/windows/gui/window_taskbar.cpp",
+                "apps/desktop/src/platform/windows/gui/stream_fullscreen.cpp",
+                "apps/desktop/src/platform/windows/gui/stream_titlebar.cpp",
+                "apps/desktop/src/platform/windows/gui/native_cursor_win.cpp",
                 "apps/desktop/src/platform/windows/gui/session_end_observer.cpp",
                 "apps/desktop/src/platform/windows/gui/slint_renderer_probe.cpp",
                 "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
@@ -779,6 +823,8 @@ function setup_targets()
                 "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
                 "apps/desktop/src/platform/common/gui/video_renderer_factory_opengl.cpp",
                 "apps/desktop/src/platform/windows/gui/runtime/windows_service_runtime.cpp",
+                "apps/desktop/src/platform/windows/gui/runtime/vb_cable_setup.cpp",
+                "apps/desktop/src/platform/windows/gui/runtime/session_microphone_defaults.cpp",
                 "apps/desktop/src/platform/windows/gui/application/portable_service_integration.cpp")
             add_includedirs("apps/desktop/src/platform/common/gui",
                 "apps/desktop/src/platform/windows/gui/tray")
@@ -789,10 +835,12 @@ function setup_targets()
                 {rule = "utils.bin2c", nozeroend = true})
             add_files("apps/desktop/src/platform/macos/gui/runtime/*.mm",
                 "apps/desktop/src/platform/macos/gui/tray/*.mm",
-                "apps/desktop/src/platform/macos/gui/window_drag_mac.mm",
                 "apps/desktop/src/platform/macos/gui/metal_video_renderer.mm",
                 "apps/desktop/src/platform/macos/gui/video_frame_scheduler.mm",
                 "apps/desktop/src/platform/macos/gui/video_renderer_factory_metal.mm")
+            add_files("apps/desktop/src/platform/macos/gui/window_drag_mac.mm",
+                "apps/desktop/src/platform/macos/gui/native_cursor_mac.mm")
+            add_mxxflags("-fobjc-arc")
             add_frameworks("Security", "UniformTypeIdentifiers", {public = true})
             add_includedirs("apps/desktop/src/platform/macos/gui",
                 "apps/desktop/src/platform/macos/gui/tray")
@@ -800,10 +848,13 @@ function setup_targets()
             add_links("GL")
             add_syslinks("fribidi", {public = true})
             add_deps("headless_console")
+            add_files("apps/desktop/src/platform/linux/linux_unlock.cpp")
+            add_syslinks("systemd", {public = true})
             remove_files("apps/desktop/src/gui/features/devices/virtual_microphone.cpp")
             add_files("apps/desktop/src/platform/linux/virtual_microphone/crossdesk_microphone.cpp",
                 "apps/desktop/src/platform/linux/gui/tray/linux_tray.cpp",
                 "apps/desktop/src/platform/linux/gui/wayland_activation.cpp",
+                "apps/desktop/src/platform/linux/input/wayland_keyboard_state.cpp",
                 "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp",
                 "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
                 "apps/desktop/src/platform/common/gui/cuda_driver.cpp",
@@ -838,6 +889,12 @@ function setup_targets()
             add_includedirs("apps/desktop/src/common", "apps/desktop/src/screen_capturer",
                 "apps/desktop/src/platform/windows/screen_capturer",
                 "deps/submodules/minirtc/src/api")
+
+        target("crossdesk_unlock")
+            set_kind("shared")
+            add_files("apps/desktop/src/platform/windows/unlock/*.cpp",
+                "apps/desktop/src/platform/windows/unlock/credential_provider.def")
+            add_syslinks("Advapi32", "Wtsapi32", "Credui", "Crypt32", "Secur32", "Shlwapi", "Ole32", "Uuid")
 
         target("crossdesk_service")
             set_kind("binary")
@@ -891,7 +948,18 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_capturer")
             add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
             add_deps("wgc_plugin", "crossdesk_service", "crossdesk_session_helper")
+            if not is_config("CROSSDESK_PORTABLE", true) then
+                add_deps("crossdesk_unlock", {inherit = false})
+            end
             add_files(crossdesk_windows_resource, {defines = windows_resource_defines})
+            before_build(function(target)
+                import("core.project.depend")
+                -- RC does not report files embedded via RCDATA as dependencies.
+                local script = path.join(os.projectdir(), "apps/desktop/resources/windows/install_vb_cable.ps1")
+                local object = target:objectfile(crossdesk_windows_resource)
+                depend.on_changed(function() os.tryrm(object) end,
+                    {dependfile = target:dependfile(object) .. ".vbcable", files = {script}, values = {hash.sha256(script)}})
+            end)
         elseif is_os("macosx") then
             -- xmake run starts the bare executable. TCC also needs the usage
             -- description when there is no application bundle on disk.
@@ -914,6 +982,6 @@ function setup_targets()
                         path.join(desktop, "src/platform/macos/virtual_microphone/crossdesk_microphone.cpp")}})
             end)
         elseif is_os("windows") then
-            after_build(copy_usbmmidd_package)
+            after_build(copy_windows_driver_packages)
         end
 end

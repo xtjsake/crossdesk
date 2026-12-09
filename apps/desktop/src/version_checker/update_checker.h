@@ -25,8 +25,8 @@ class UpdateChecker {
   // tick after wake, including on platforms whose steady clock pauses in sleep.
   using Clock = std::chrono::system_clock;
   using TimePoint = Clock::time_point;
-  using Fetch = std::function<std::optional<VersionInfo>()>;
-  enum class Status { Idle, Checking, UpToDate, Available, Failed };
+  using Fetch = std::function<UpdateCheckResult()>;
+  enum class Status { Idle, Checking, UpToDate, Available, Failed, CertificateError };
   enum class Schedule { Automatic, ManualOnly };
 
   explicit UpdateChecker(std::string current_version,
@@ -46,12 +46,12 @@ class UpdateChecker {
   const std::optional<VersionInfo>& latest() const { return latest_; }
 
  private:
-  void ScheduleRetry(TimePoint now);
+  void ScheduleRetry(TimePoint now, UpdateCheckError error = UpdateCheckError::Failed);
 
   std::string current_version_;
   Fetch fetch_;
   Schedule schedule_;
-  std::future<std::optional<VersionInfo>> pending_;
+  std::future<UpdateCheckResult> pending_;
   std::optional<VersionInfo> latest_;
   TimePoint next_check_{};
   Status status_ = Status::Idle;
