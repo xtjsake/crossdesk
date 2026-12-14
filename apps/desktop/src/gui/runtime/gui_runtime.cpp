@@ -91,6 +91,7 @@ GuiRuntime::~GuiRuntime() {
 
 void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool precise_scroll) {
   const bool mouse = action.type == ControlType::mouse;
+  if (mouse && keyboard_.DeferPointerForPaste(action, wheel_delta, precise_scroll)) return;
   const bool text = action.type == ControlType::text_input;
   const bool keyboard = action.type == ControlType::keyboard ||
                         action.type == ControlType::keyboard_state;
@@ -111,6 +112,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
   };
   std::shared_lock lock(remote_sessions_mutex_);
   const auto source = remote_sessions_.find(target_id);
+  if (source != remote_sessions_.end() && source->second && source->second->view_only_) return;
   // A lost leader must stop new input, but its followers still need key/button
   // releases before group control is cleared by the UI.
   if (!releasing &&
@@ -640,7 +642,7 @@ void GuiRuntime::HandleRecentConnections() {
               nullptr, 0, 0, record_id, host_name,
               props->remember_password_ ? props->remote_password_ : "",
               platform, direct ? &target : nullptr, props->history_generation_,
-              props->history_password_revision_) == 0)
+              props->history_password_revision_, props->used_temporary_password_) == 0)
         reload_recent_connections_ = true;
       else
         LOG_ERROR("Failed to save recent connection");

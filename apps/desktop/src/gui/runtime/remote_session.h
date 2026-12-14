@@ -107,6 +107,19 @@ struct FileTransferState {
 // Runtime state for one connected or connecting remote endpoint. It groups the
 // connection, media, input, window and transfer data that share one lifetime.
 struct RemoteSession {
+  struct StartMode {
+    bool background = false;
+    bool view_only = false;
+  };
+
+  explicit RemoteSession(StartMode mode)
+      : wall_managed_(mode.background),
+        enable_mouse_control_(!mode.background && !mode.view_only),
+        audio_capture_button_pressed_(!mode.background),
+        view_only_(mode.view_only),
+        control_mouse_(!mode.background && !mode.view_only),
+        stream_window_open_(!mode.background) {}
+
   std::shared_ptr<Thumbnail> history_store_;
   uint64_t history_generation_ = 0;
   uint64_t history_password_revision_ = 0;
@@ -194,8 +207,16 @@ struct RemoteSession {
   bool CanPromptForSessionUnlock() const {
     return remember_password_ && stream_window_open_ && !view_only_ && !wall_managed_ && !closing_;
   }
-  char remote_password_[7] = "";
+  char remote_password_[10] = "";
+  bool used_temporary_password_ = false;
   ConnectionAuthState connection_auth_;
+  // Owned by the UI thread. The immutable attempt ID also identifies its peer on retry.
+  uint64_t join_attempt_ = 0;
+  bool polling_join_ = false;
+  bool join_handed_off_ = false;
+  const char* join_error_ = nullptr;
+  std::chrono::steady_clock::time_point join_started_{};
+
   // Written by the decode callback thread and consumed by the UI thread.
   std::mutex video_frame_mutex_;
   std::shared_ptr<std::vector<unsigned char>> front_frame_;
@@ -244,10 +265,10 @@ struct RemoteSession {
   std::atomic<KeyboardLayoutMode> keyboard_layout_mode_{KeyboardLayoutMode::Physical};
   std::string remote_app_version_;
   HostPlatform remote_platform_ = HostPlatform::Unknown;
+  std::optional<bool> remote_service_available_;
   // Retain history metadata after disconnect resets the live capabilities.
   HostPlatform recent_platform_ = HostPlatform::Unknown;
   bool remote_update_dismissed_ = false;
-  bool remote_service_status_received_ = false;
   std::mutex video_settings_mutex_;
   ConfirmedVideoFrameRate confirmed_frame_rate_;
   // Requested and confirmed settings for this remote session only.
@@ -271,8 +292,6 @@ struct RemoteSession {
   uint64_t privacy_command_tick_ = 0;
   uint32_t privacy_request_revision_ = 0;
   uint64_t privacy_status_tick_ = 0;
-  bool remote_service_available_ = false;
-  std::string remote_interactive_stage_;
   std::vector<DisplayInfo> display_info_list_;
   std::mutex display_resolution_mutex_;
   DisplayResolutionState display_resolution_;

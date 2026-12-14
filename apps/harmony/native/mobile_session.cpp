@@ -21,6 +21,7 @@
 #include <fstream>
 #include <memory>
 #include <set>
+#include <string_view>
 
 namespace crossdesk::harmony {
 namespace {
@@ -256,6 +257,7 @@ class MobileSession {
             return;
           }
           if (action.type == host_infomation) {
+            if (!IsValidAppVersion(action.i.app_version)) action.i.app_version[0] = '\0';
             s->microphone_windows_ = action.i.platform == HostPlatform::Windows;
             // The initial audio request can precede host admission.
             s->UpdateAudioPlayback();
@@ -297,6 +299,8 @@ class MobileSession {
   }
   void Send(const RemoteAction& action, const char* stream = kControlStream) {
     if (!controller_) return;
+    // Includes the periodic keyboard-state packet, even when no keys are held.
+    if (view_only_ && (std::string_view(stream) == kKeyboardStream || std::string_view(stream) == kMouseStream)) return;
     const auto bytes = action.to_json(); MiniRtcSendReliableDataFrame(controller_,bytes.data(),bytes.size(),stream);
   }
   void UpdateAudioPlayback() {
@@ -401,6 +405,7 @@ class MobileSession {
       const bool direct = target.find(':') != std::string::npos;
       if (!trust_ || (!direct && (!online_ || login_.empty()))) throw std::runtime_error("Not signed in");
       Disconnect(""); connection_=v.at("connection").get<uint64_t>();
+      view_only_ = v.value("viewOnly", false);
       ReadDisplayResolutionPreferences(v.value("displayResolutions", json::array()), preferred_display_resolutions_);
       remote_=target; const auto password=v.at("password").get<std::string>();
       if ((!direct && (remote_.size()!=9 || !std::all_of(remote_.begin(),remote_.end(),::isdigit))) ||
@@ -409,6 +414,7 @@ class MobileSession {
       muted_=false; suspended_=false; controller_login_="C-"+login_.substr(0,login_.find('@'));
       control_context_=std::make_unique<Context>(Context{this,true,connection_});
       auto p=Parameters(true);
+      if (!direct && v.value("forceRelay", false)) p.turn_mode = MiniRtcTurnForceUdpTcp;
       controller_=direct ? MiniRtcCreatePeer(&p) : mobile_controller::CreateIdPeer(p, proxy_, full_proxy_);
       if (!direct) MiniRtcSetDiagnosticDirectory(controller_, (directory_ + "/diagnostics").c_str());
       connecting_=true; connection_started_=Clock::now();
@@ -456,7 +462,11 @@ class MobileSession {
                                              id.data(), id.size()) == 0;
       Event({{"type", "clipboardSent"}, {"ok", ok}}, true);
     } else if (connected_) {
-      if (op=="microphone") {
+      if (op=="viewOnly") {
+        if (v.at("connection").get<uint64_t>() != connection_) return;
+        Release();
+        view_only_ = v.at("viewOnly").get<bool>();
+      } else if (op=="microphone") {
         if (v.at("connection").get<uint64_t>() != connection_) return;
         const auto request = v.at("request").get<uint32_t>();
         if (!request) { microphone_.Stop(); return; }
@@ -555,6 +565,7 @@ class MobileSession {
             MiniRtcSendReliableDataFrame(controller_, bytes.data(), bytes.size(), kControlStream) != 0)
           Event({{"type", "privacyFailed"}, {"request", v.at("request")}}, true);
       } else if (op=="sas") {
+        if (view_only_) return;
         const auto bytes=mobile_controller::SecureAttentionMessage();
         const bool ok=MiniRtcSendReliableDataFrame(controller_,bytes.data(),bytes.size(),kControlStream)==0;
         Event({{"type","feedback"},{"text",ok?"已发送 Ctrl+Alt+Del":"指令发送失败，请重试"}},true);
@@ -628,6 +639,7 @@ class MobileSession {
   std::deque<std::function<void()>> pending_;
   json events_=json::array();
   bool stopping_=false,online_=false,connecting_=false;
+  bool view_only_ = false;
   std::atomic<bool> connected_{false},muted_{false},suspended_{false};
   std::atomic<uint64_t> session_{0},connection_{0},video_generation_{1},frame_id_{0};
   std::atomic<int64_t> clock_offset_{0};

@@ -329,6 +329,13 @@ function setup_targets()
         add_rules("crossdesk.slint_runtime")
 
     if is_os("linux") then
+        target("linux_unicode_hex_input_test")
+            set_kind("binary")
+            set_languages("c++17")
+            set_default(false)
+            add_includedirs("apps/desktop/src/platform/linux/input", "libs/wire/include")
+            add_files("apps/desktop/tests/linux_unicode_hex_input_test.cpp")
+
         target("linux_x11_capture_recovery_test")
             set_kind("binary")
             set_default(false)
@@ -576,10 +583,11 @@ function setup_targets()
     if is_os("windows") then
         target("windows_unattended_config")
             set_kind("object")
-            add_deps("private_file")
+            add_deps("private_file", "rd_log")
             add_packages("nlohmann_json")
             add_files("apps/desktop/src/platform/windows/service/unattended_security.cpp")
-            add_files("apps/desktop/src/platform/windows/service/unattended_config.cpp")
+            add_files("apps/desktop/src/platform/windows/service/unattended_config.cpp",
+                {defines = version_define})
             add_files("apps/desktop/src/platform/windows/service/shared_identity.cpp")
             add_includedirs("apps/desktop/src")
             add_includedirs("apps/desktop/src/platform/windows/service")

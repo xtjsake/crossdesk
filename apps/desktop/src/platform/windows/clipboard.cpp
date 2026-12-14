@@ -19,6 +19,21 @@ namespace {
 HWND g_clipboard_window = nullptr;
 constexpr const char* kClipboardWindowClass = "CrossDeskClipboardMonitor";
 
+struct CloseClipboardOnExit {
+  bool open = true;
+  void Close() {
+    if (open) CloseClipboard();
+    open = false;
+  }
+  ~CloseClipboardOnExit() { Close(); }
+};
+
+HWND ClipboardOwnerWindow() {
+  static HWND owner = CreateWindowExW(0, L"STATIC", L"CrossDesk clipboard",
+      0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+  return owner;
+}
+
 LRESULT CALLBACK ClipboardWindowProc(HWND window, UINT message, WPARAM wparam,
                                      LPARAM lparam) {
   if (message == WM_CLIPBOARDUPDATE) {
@@ -32,9 +47,7 @@ LRESULT CALLBACK ClipboardWindowProc(HWND window, UINT message, WPARAM wparam,
 
 std::optional<std::string> Clipboard::TryGetText() {
   if (!OpenClipboard(nullptr)) return std::nullopt;
-  struct Close {
-    ~Close() { CloseClipboard(); }
-  } close;
+  CloseClipboardOnExit close;
   if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return std::string{};
 
   HANDLE data = GetClipboardData(CF_UNICODETEXT);
@@ -63,41 +76,41 @@ std::string Clipboard::GetText() {
 }
 
 bool Clipboard::SetText(const std::string& text) {
-  if (!OpenClipboard(nullptr)) {
-    LOG_ERROR("Clipboard::SetText: failed to open clipboard");
-    return false;
-  }
-  if (!EmptyClipboard()) {
-    LOG_ERROR("Clipboard::SetText: failed to empty clipboard");
-    CloseClipboard();
-    return false;
-  }
+  return TrySetText(text, std::nullopt) == TextWriteResult::Written;
+}
+
+Clipboard::TextWriteResult Clipboard::TrySetText(
+    const std::string& text, std::optional<uint64_t> expected_change, uint64_t* written_sequence) {
+  const HWND owner = ClipboardOwnerWindow();
+  if (!owner) return TextWriteResult::Failed;
+  if (!OpenClipboard(owner)) return TextWriteResult::Busy;
+  CloseClipboardOnExit close;
+  if (expected_change && *expected_change != ChangeCount())
+    return TextWriteResult::Superseded;
 
   const int size =
       MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
   HGLOBAL memory =
       size > 0 ? GlobalAlloc(GMEM_MOVEABLE, size * sizeof(wchar_t)) : nullptr;
-  if (!memory) {
-    LOG_ERROR("Clipboard::SetText: failed to allocate memory");
-    CloseClipboard();
-    return false;
-  }
+  if (!memory) return TextWriteResult::Failed;
 
   wchar_t* output = static_cast<wchar_t*>(GlobalLock(memory));
-  if (!output) {
+  const bool converted = output &&
+      MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, output, size) == size;
+  if (output) GlobalUnlock(memory);
+  if (!converted || !EmptyClipboard() || !SetClipboardData(CF_UNICODETEXT, memory)) {
     GlobalFree(memory);
-    CloseClipboard();
-    return false;
+    return TextWriteResult::Failed;
   }
-  MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, output, size);
-  GlobalUnlock(memory);
-  if (!SetClipboardData(CF_UNICODETEXT, memory)) {
-    GlobalFree(memory);
-    CloseClipboard();
-    return false;
+  if (written_sequence) {
+    const auto before_close = ChangeCount();
+    close.Close();
+    // Windows synthesizes more text formats on close, advancing the sequence.
+    // If another writer already took ownership, leave its copy unsampled.
+    const auto after_close = ChangeCount();
+    *written_sequence = GetClipboardOwner() == owner ? after_close : before_close;
   }
-  CloseClipboard();
-  return true;
+  return TextWriteResult::Written;
 }
 
 bool Clipboard::HasText() {
@@ -108,10 +121,12 @@ bool Clipboard::HasText() {
   return result;
 }
 
-std::optional<std::vector<std::string>> Clipboard::GetFiles() {
+std::optional<std::vector<std::string>> Clipboard::GetFiles(uint64_t* sequence) {
   if (!IsClipboardFormatAvailable(CF_HDROP)) return std::vector<std::string>{};
   // Preserve file precedence when another process briefly holds the clipboard.
   if (!OpenClipboard(nullptr)) return std::nullopt;
+  CloseClipboardOnExit close;
+  if (sequence && ChangeCount() != *sequence) return std::nullopt;
   const auto drop = static_cast<HDROP>(GetClipboardData(CF_HDROP));
   std::vector<std::string> paths;
   const UINT count = drop ? DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0) : 0;
@@ -123,8 +138,8 @@ std::optional<std::vector<std::string>> Clipboard::GetFiles() {
     const auto utf8 = std::filesystem::path(path).u8string();
     paths.emplace_back(utf8.begin(), utf8.end());
   }
-  CloseClipboard();
   if (!count || paths.size() != count) return std::nullopt;
+  if (sequence) *sequence = ChangeCount();
   return paths;
 }
 
@@ -149,8 +164,7 @@ bool Clipboard::SetFiles(const std::vector<std::string>& paths) {
          list.size() * sizeof(wchar_t));
   GlobalUnlock(memory);
   // OpenClipboard(NULL) cannot own a clipboard after EmptyClipboard().
-  static HWND owner = CreateWindowExW(0, L"STATIC", L"CrossDesk file clipboard",
-      0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+  const HWND owner = ClipboardOwnerWindow();
   if (!owner || !OpenClipboard(owner)) { GlobalFree(memory); return false; }
   const bool ok = EmptyClipboard() && SetClipboardData(CF_HDROP, memory);
   if (!ok) GlobalFree(memory);

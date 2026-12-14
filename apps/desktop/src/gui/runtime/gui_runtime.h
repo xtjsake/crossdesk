@@ -60,14 +60,6 @@ class GuiRuntime : protected gui_detail::GuiState {
   using FileTransferState = gui_detail::FileTransferState;
   using RemoteSession = gui_detail::RemoteSession;
 
-  enum class RemoteUnlockState {
-    none,
-    service_unavailable,
-    lock_screen,
-    credential_ui,
-    secure_desktop,
-  };
-
   GuiRuntime();
   ~GuiRuntime();
 
@@ -80,7 +72,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool ShutdownDrained();
   void RegisterStreams(MiniRtcPeerPtr* peer, size_t display_count);
   void ConnectLan(const std::string& address, unsigned port,
-                  std::string password, bool remember_password, bool background);
+                  std::string password, bool remember_password, RemoteSession::StartMode mode);
   int WithController(
       const std::string& id,
       const std::function<int(MiniRtcPeerPtr*, const std::string&)>& operation,
@@ -92,6 +84,20 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::unique_ptr<lan::SessionManager> lan_;
   std::string lan_error_, lan_expected_key_;
   bool lan_saved_password_ = false;
+
+  struct CloudInviteState {
+    std::mutex mutex;
+    TemporaryPassword active;
+    std::string device, host, request, action;
+    int port = 0;
+    uint64_t sequence = 0;
+    TemporaryPassword::Clock::time_point sent{};
+    TemporaryPassword::WallClock::time_point wall_sent{};
+    bool confirmed = false;
+    bool error = false;
+  } cloud_invite_;
+  std::atomic<bool> refresh_cloud_invite_{true};
+  void ReceiveCloudInvite(const nlohmann::json& message);
   std::shared_ptr<lan::Session> lan_connecting_;
   bool lan_stopping_ = false;
   bool stopping_ = false;
@@ -109,6 +115,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   // its local IPC proxy but must not start independent ID viewer peers.
   bool IdConnectionsAllowed() const;
   struct IdPeerClose {
+    std::string transmission_id;
     std::function<void()> destroy;
     // An invalid future retains a failed teardown for the next policy change.
     std::shared_future<void> completion;
@@ -116,6 +123,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::vector<IdPeerClose> id_peer_closes_;
   std::shared_future<void> QueueIdPeerClose(MiniRtcPeerPtr* peer,
       std::shared_ptr<PeerEventHandler> events, std::string transmission_id);
+  IdPeerClose* FindIdPeerClose(const std::string& id);
   void PollIdPeerCloses();
   void RetryFailedIdPeerCloses();
   bool IdPeerCleanupFailed() const;
@@ -129,7 +137,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   }
   int ConnectTo(const std::string& remote_id, const char* password,
                 bool remember_password, bool bypass_presence_check = false,
-                bool background = false);
+                RemoteSession::StartMode mode = {});
   // UI thread: mute this receiver without stopping audio for other controllers.
   void MuteRemoteAudio(const std::shared_ptr<RemoteSession>& props);
   void UnmuteRemoteAudio(const std::shared_ptr<RemoteSession>& props);
@@ -168,7 +176,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::string incoming_microphone_controller_;
   uint32_t incoming_microphone_request_ = 0;
   int RequestSingleDevicePresence(const std::string& remote_id,
-                                  const char* password, bool remember_password);
+                                  const char* password, bool remember_password,
+                                  RemoteSession::StartMode mode);
   bool CanRegisterDevice();
   void TickSignalReconnect();
   int ForceSignalReconnect(bool register_device = false);
@@ -179,6 +188,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ReloadRecentConnections();
   void HandleConnectionStatusChange();
   void HandlePendingRejoins();
+  void PollPendingIdJoins();
+  void PollIdJoin(const std::shared_ptr<RemoteSession>& props);
   void CancelPendingConnection(const std::string& remote_id);
   void HandlePendingPresenceProbe();
   void HandlePresenceProbeTimeout();
@@ -293,7 +304,6 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ResetRemoteServiceStatus(RemoteSession& props);
   void ApplyRemoteServiceStatus(RemoteSession& props,
                                 const ServiceStatus& status);
-  RemoteUnlockState GetRemoteUnlockState(const RemoteSession& props) const;
 #if _WIN32
   void ResetLocalWindowsServiceState(bool clear_pending_sas);
   std::string WindowsInputStage() const {
@@ -331,6 +341,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   // Set before initializing callbacks; immutable for the process lifetime.
   bool unattended_host_ = false;
   bool managed_host_frontend_ = false;
+  static HostPlatform ClientPlatform();
   nlohmann::json BuildHostInformation(bool advertise_trust = false,
       const std::vector<DisplayResolutionPreference>& preferences = {});
   void AnnounceHostCapabilities(const std::string& id);

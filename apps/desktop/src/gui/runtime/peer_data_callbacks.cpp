@@ -35,6 +35,7 @@
 
 #if _WIN32
 #include "desktop_transition_policy.h"
+#include "platform/windows/input/windows_input_injector.h"
 #include "interactive_desktop.h"
 #include "platform/windows/input/absolute_mouse_coordinates.h"
 #include "service_host.h"
@@ -234,7 +235,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         accepted = MiniRtcUpdateVideoSettings(
                        bound_peer, wire_id.data(), wire_id.size(),
                        static_cast<MiniRtcVideoQuality>(subscription->quality),
-                       subscription->frame_rate,
+                       subscription->fps == 15 ? 15 : subscription->frame_rate,
                        static_cast<MiniRtcVideoDegradationPreference>(
                            subscription->EncoderPreference())) == 0;
       if (accepted && (!previous || previous->max_bitrate_bps.value_or(0) !=
@@ -373,8 +374,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         props && source_id == props->control_data_label_ &&
         !props->closing_ &&
         props->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
-      props->net_traffic_stats_.StoreRemoteVideoEncoder(remote_action.vcs.encoder,
-                                                      remote_action.vcs.hevc_timeout_stream);
+      props->net_traffic_stats_.StoreRemoteVideoStatus(remote_action.vcs);
     }
     return;
   }
@@ -424,11 +424,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
         !runtime->IsAuthorizedController(remote_id))
       return;
     const auto& settings = remote_action.vs;
+    const auto preview = runtime->preview_subscriptions_.Get(remote_id);
     remote_action.vs.accepted =
         (settings.frame_rate <= 60 || ScreenCapturer::kSupportsHighFrameRate) &&
         MiniRtcUpdateVideoSettings(
             bound_peer, wire_id.data(), wire_id.size(),
-            static_cast<MiniRtcVideoQuality>(settings.quality), settings.frame_rate,
+            static_cast<MiniRtcVideoQuality>(settings.quality),
+            preview && preview->fps == 15 ? 15 : settings.frame_rate,
             static_cast<MiniRtcVideoDegradationPreference>(settings.preference)) == 0;
     if (remote_action.vs.accepted)
       runtime->preview_subscriptions_.SetVideoFrameRate(remote_id, settings.frame_rate);
@@ -565,9 +567,10 @@ void PeerEventHandler::OnReceiveDataBuffer(
 
   if (remote_action.type == ControlType::host_infomation) {
     if (source_id == runtime->control_data_label_ || source_id == kWebControlStream) {
-      handler->ClipboardText().SetSupport(remote_id, remote_action.i.supports_chunked_clipboard_text);
+      handler->ClipboardText().SetSupport(remote_id, remote_action.i.supports_chunked_clipboard_text,
+                                          remote_action.i.supports_clipboard_write_ack);
       runtime->transfers_.SetBrowserSupport(handler, remote_id,
-          remote_action.i.supports_file_browser, remote_action.i.platform);
+          remote_action.i.supports_file_browser, remote_action.i.platform, remote_action.i.supports_file_drag_out);
       runtime->clipboard_.SetFileSupport(remote_id, handler,
           remote_action.i.supports_file_clipboard && remote_action.i.file_clipboard_version == 2);
     }
@@ -848,9 +851,8 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
     bool attempted_user_input = false;
     const bool delivered = DispatchDesktopInput(
         [&] {
-          return PreferUserDesktopInput(
-              IsCurrentSessionUserDesktopActive(), windows_consent_ui_.load(),
-              local_service_available_.load(), process_elevated);
+          return ShouldTryUserDesktopInput(windows_consent_ui_.load(),
+                                           local_service_available_.load(), process_elevated);
         },
         [&] {
           attempted_user_input = true;
@@ -858,7 +860,8 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
           const bool sent = devices_.SendMouseCommand(remote_action, display);
           const DWORD error = GetLastError();
           const bool blocked =
-              error == ERROR_ACCESS_DENIED || error == ERROR_GEN_FAILURE;
+              error == ERROR_ACCESS_DENIED || error == ERROR_GEN_FAILURE ||
+              error == ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION;
           return DesktopInputResult{
               sent, IsDesktopTransitionInputError(error) || blocked, blocked};
         },

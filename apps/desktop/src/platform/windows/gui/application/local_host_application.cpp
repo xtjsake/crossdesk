@@ -343,7 +343,7 @@ void GuiApplication::TickLocalHost() {
           // Authentication, credential changes and connection ownership stay
           // exclusively in the persistent host's own signaling exchange.
           if (IdConnectionsAllowed() && peer_ &&
-              (type == "recent_connections_presence" || type == "announcements_list"))
+              (type == "recent_connections_presence" || type == "announcements_list" || type == "device_invite"))
             MiniRtcSendSignalMessage(peer_, text.data(), text.size());
         } else if (op == "password") {
           if (!IdConnectionsAllowed()) continue;
@@ -404,7 +404,7 @@ void GuiApplication::TickLocalHost() {
         } else if (op == "connection_settings") {
           const auto turn = message.at("turn").get<int>();
           const int codec = message.value("codec", message.value("av1", false) ? 1 : 0);
-          if (peer_ && turn >= 0 && turn <= 3 && codec >= 0 &&
+          if (peer_ && MiniRtcIsValidTurnMode(turn) && codec >= 0 &&
               codec <= static_cast<int>(MiniRtcVideoCodec::H264Only)) {
             MiniRtcConnectionParams params{};
             params.video_codec = static_cast<MiniRtcVideoCodec>(codec);

@@ -1300,6 +1300,7 @@ bool CrossDeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
     return false;
   }
   unattended_process_ = process.hProcess;
+  unattended_process_id_ = process.dwProcessId;
   unattended_stop_event_ = event;
   unattended_heartbeat_ = heartbeat;
   unattended_suspended_ = suspended;
@@ -1311,6 +1312,7 @@ bool CrossDeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
 }
 
 void CrossDeskServiceHost::StopUnattendedHost() {
+  unattended_process_id_ = 0;
   if (unattended_stop_event_) SetEvent(unattended_stop_event_);
   if (unattended_process_) WaitForSingleObject(unattended_process_, 5000);
   if (unattended_process_ &&
@@ -2308,6 +2310,14 @@ std::string CrossDeskServiceHost::HandleIpcCommand(const std::string& command,
     return "{\"ok\":true,\"reply\":\"pong\"}";
   }
   if (normalized == "host-presence") return ReadUnattendedHostPresence();
+  if (normalized == "runtime-builds") {
+    const auto pid = unattended_process_id_.load();
+    const auto host = ReadLiveHostBuildId(pid);
+    const auto registration = QueryCrossDeskServiceRegistration(platform::CurrentExecutablePath());
+    return Json{{"service", WindowsHostBuildId()},
+                {"registered_binary", registration == ServiceRegistrationState::current},
+                {"host", unattended_process_id_.load() == pid ? host : ""}}.dump();
+  }
   if (normalized == "status") {
     return BuildStatusResponse(client_session_id);
   }
@@ -2707,7 +2717,9 @@ std::string CrossDeskServiceHost::SendSecureDesktopTextInput(
 }
 
 ServiceRegistrationState QueryCrossDeskServiceRegistration(
-    const std::wstring& binary_path, DWORD* error_code, DWORD* start_type) {
+    const std::wstring& binary_path, DWORD* error_code, DWORD* start_type,
+    bool* matches_binary) {
+  if (matches_binary) *matches_binary = false;
   if (error_code) *error_code = ERROR_SUCCESS;
   if (start_type) *start_type = SERVICE_DEMAND_START;
   const auto failed = [error_code](DWORD error) {
@@ -2738,8 +2750,7 @@ ServiceRegistrationState QueryCrossDeskServiceRegistration(
   if (!queried) return failed(query_error);
   if (start_type) *start_type = config->dwStartType;
 
-  if (!config->lpBinaryPathName || binary_path.empty() ||
-      config->dwStartType == SERVICE_DISABLED) {
+  if (!config->lpBinaryPathName || binary_path.empty()) {
     return ServiceRegistrationState::repair_required;
   }
   const DWORD expanded_size =
@@ -2768,8 +2779,10 @@ ServiceRegistrationState QueryCrossDeskServiceRegistration(
                            -1, TRUE) != CSTR_EQUAL) {
     return ServiceRegistrationState::repair_required;
   }
+  if (matches_binary) *matches_binary = true;
   std::error_code error;
-  if (!std::filesystem::is_regular_file(expected, error) ||
+  if (config->dwStartType == SERVICE_DISABLED ||
+      !std::filesystem::is_regular_file(expected, error) ||
       !std::filesystem::is_regular_file(
           expected.parent_path() / L"crossdesk_session_helper.exe", error)) {
     return ServiceRegistrationState::repair_required;
@@ -2970,8 +2983,8 @@ bool StopCrossDeskService(DWORD timeout_ms) {
     }
   }
 
-  DWORD deadline = GetTickCount() + timeout_ms;
-  while (GetTickCount() < deadline) {
+  const auto deadline = GetTickCount64() + timeout_ms;
+  while (GetTickCount64() < deadline) {
     if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
                               reinterpret_cast<LPBYTE>(&status), sizeof(status),
                               &bytes_needed)) {

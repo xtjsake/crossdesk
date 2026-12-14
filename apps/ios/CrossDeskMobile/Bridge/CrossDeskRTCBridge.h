@@ -68,6 +68,7 @@ typedef struct {
   double rttMilliseconds;
   BOOL srtpActive;
   CrossDeskTraversalMode traversalMode;
+  char relayProtocol[8];
 } CrossDeskNetworkStats;
 
 @protocol CrossDeskRTCBridgeDelegate <NSObject>
@@ -160,7 +161,7 @@ typedef struct {
            remoteEndpoint:(NSString *)remoteEndpoint
     NS_SWIFT_NAME(rtcBridge(_:didUpdateNetworkStats:localDecoder:localEndpoint:remoteEndpoint:));
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
-    didUpdateRemoteVideoEncoder:(NSString *)encoder;
+    didUpdateRemoteVideoEncoder:(NSString *)encoder captureMethod:(NSString *)captureMethod;
 @end
 
 /// Objective-C++ boundary around the native MiniRTC C API.
@@ -216,6 +217,7 @@ typedef struct {
                  password:(NSString *)password
               expectedKey:(NSString *)expectedKey
                     saved:(BOOL)saved
+               forceRelay:(BOOL)forceRelay
        displayResolutions:(NSData *)displayResolutions;
 - (void)disconnect;
 - (void)verifySignalingAfterBackground:(BOOL)afterBackground
@@ -243,7 +245,7 @@ typedef struct {
 + (BOOL)activatePlaybackAudio;
 - (void)setMicrophoneRequest:(uint32_t)request windows:(BOOL)windows;
 - (void)setAudioEnabled:(BOOL)enabled;
-- (void)sendClipboardText:(NSString *)text;
+- (void)sendClipboardText:(NSString *)text completion:(void (^)(BOOL success))completion;
 - (void)sendFileAtURL:(NSURL *)fileURL;
 - (void)sendSecureAttentionSequence;
 - (void)sendPrivacyCommand:(BOOL)enable

@@ -12,6 +12,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -103,6 +104,7 @@ public:
     if (keyboard_capturer_) keyboard_capturer_->SetCaptureFilter(std::move(filter));
   }
   int StopKeyboardCapturer();
+  void SetKeyboardWakeup(std::function<void()> wake) { keyboard_wakeup_ = std::move(wake); }
   void DrainCapturedKeyboardInput();
   void RequestFullscreenToggle() { ++fullscreen_toggles_; }
   bool TakeFullscreenToggle() { return fullscreen_toggles_.exchange(0) % 2 != 0; }
@@ -118,7 +120,7 @@ public:
 #ifdef __APPLE__
   bool MacInputMethodActive() const { return mac_keyboard_source_.UsesInputMethod(); }
 #endif
-  bool SendTextCommand(const std::string& text);
+  bool SendTextCommand(const std::string& text, const TextInputContext& context = {});
   bool SendKeyboardCommand(int key_code, bool is_down, uint32_t scan_code,
                            bool extended);
   bool SupportsNativePen() const {
@@ -130,6 +132,7 @@ public:
 #endif
   }
   bool SupportsNativeTouch() const { return native_touch_available_; }
+  const char* CaptureMethod() const { return capture_method_.load(); }
   bool WaylandShareEnded() const { return wayland_share_ended_.load(); }
   bool UsesWaylandPointer() const { return uses_wayland_pointer_; }
   InputOutcome ApplyTouch(const std::string& id, const RemoteAction& action, int display);
@@ -200,6 +203,7 @@ private:
   std::chrono::steady_clock::time_point next_audio_output_retry_{};
   ScreenCapturerFactory *screen_capturer_factory_ = nullptr;
   ScreenCapturer *screen_capturer_ = nullptr;
+  std::atomic<const char*> capture_method_{""};
   std::atomic<bool> wayland_share_ended_{false};
   bool capture_stop_pending_ = false;  // Device thread only.
   ScreenSharingPower screen_sharing_power_;
@@ -224,6 +228,7 @@ private:
   std::vector<DisplayInfo> display_info_list_;
   std::atomic<size_t> registered_display_stream_count_{0};
   CapturedKeyboardQueue captured_keyboard_inputs_;
+  std::function<void()> keyboard_wakeup_;  // Installed before capture starts.
   std::atomic<unsigned> fullscreen_toggles_{0};
 #if defined(_WIN32) || defined(__OHOS__) || defined(__APPLE__)
   std::chrono::steady_clock::time_point next_keyboard_capture_retry_{};

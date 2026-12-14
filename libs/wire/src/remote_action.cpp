@@ -141,7 +141,9 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_deskhub_fps15 = false;
   info.supports_deskhub_bandwidth = false;
   info.supports_file_browser = false;
+  info.supports_file_drag_out = false;
   info.supports_chunked_clipboard_text = false;
+  info.supports_clipboard_write_ack = false;
   info.supports_file_clipboard = false;
   info.file_clipboard_version = 0;
   info.supports_cursor_image = false;
@@ -363,6 +365,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
     }
     case ControlType::video_codec_status:
       object["video_codec"] = {{"encoder", action.vcs.encoder}};
+      if (action.vcs.capture_method[0])
+        object["video_codec"]["capture_method"] = action.vcs.capture_method;
       if (action.vcs.hevc_timeout_stream[0])
         object["video_codec"]["hevc_timeout_stream"] = action.vcs.hevc_timeout_stream;
       break;
@@ -431,6 +435,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"remote_paused", action.ps.remote_paused},
           {"revision", action.ps.revision}, {"reason", action.ps.reason},
           {"local_unlock_revision", action.ps.local_unlock_revision}};
+      if (action.ps.physical_displays_off)
+        object["privacy_status"]["physical_displays_off"] = true;
       break;
     case ControlType::host_infomation: {
       json displays = json::array();
@@ -467,6 +473,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_deskhub_fps15", action.i.supports_deskhub_fps15},
           {"supports_deskhub_bandwidth", action.i.supports_deskhub_bandwidth},
           {"supports_file_browser", action.i.supports_file_browser},
+          {"supports_file_drag_out", action.i.supports_file_drag_out},
+          {"supports_clipboard_write_ack", action.i.supports_clipboard_write_ack},
           {"supports_chunked_clipboard_text", action.i.supports_chunked_clipboard_text},
           {"supports_file_clipboard", action.i.supports_file_clipboard},
           {"file_clipboard_version", action.i.file_clipboard_version},
@@ -688,7 +696,15 @@ bool RemoteAction::FromJson(const std::string& json_string,
               return c < 32 || c > 126;
             })) return false;
         std::memcpy(output.vcs.encoder, encoder.c_str(), encoder.size() + 1);
-        const auto stream = object.at("video_codec").value("hevc_timeout_stream", std::string{});
+        const auto& codec = object.at("video_codec");
+        output.vcs.capture_method[0] = '\0';
+        if (const auto field = codec.find("capture_method"); field != codec.end() && field->is_string()) {
+          const auto& method = field->get_ref<const std::string&>();
+          if (method.size() < sizeof(output.vcs.capture_method) &&
+              std::all_of(method.begin(), method.end(), [](unsigned char c) { return c >= 32 && c <= 126; }))
+            std::memcpy(output.vcs.capture_method, method.c_str(), method.size() + 1);
+        }
+        const auto stream = codec.value("hevc_timeout_stream", std::string{});
         if (stream.size() >= sizeof(output.vcs.hevc_timeout_stream) ||
             stream.find('\0') != std::string::npos) return false;
         std::memcpy(output.vcs.hevc_timeout_stream, stream.c_str(), stream.size() + 1);
@@ -789,6 +805,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.ps.overlay_active = status.at("overlay_active").get<bool>();
         output.ps.input_blocked = status.at("input_blocked").get<bool>();
         output.ps.remote_paused = status.at("remote_paused").get<bool>();
+        output.ps.physical_displays_off = output.ps.state == PrivacyState::on &&
+            status.value("physical_displays_off", json{}) == true;
         output.ps.revision = status.at("revision").get<uint32_t>();
         output.ps.local_unlock_revision = 0;
         if (const auto event = status.find("local_unlock_revision"); event != status.end()) {
@@ -866,6 +884,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
             host_info_object.value("supports_deskhub_bandwidth", false);
         output.i.supports_file_browser =
             host_info_object.value("supports_file_browser", false);
+        output.i.supports_file_drag_out = host_info_object.value("supports_file_drag_out", false);
+        output.i.supports_clipboard_write_ack = host_info_object.value("supports_clipboard_write_ack", false);
         output.i.supports_chunked_clipboard_text =
             host_info_object.value("supports_chunked_clipboard_text", false);
         output.i.supports_file_clipboard =

@@ -813,10 +813,8 @@ bool VerifyWorkbenchActions() {
   window->set_connection_password("654321");
   window->set_connection_password_required(true);
   window->set_connection_dialog_open(true);
-  // The diagnostic report action adds a row above the password dialog buttons.
-  const float prompt_button_y = window->get_minimum_window_height() / 2 + 96;
-  click(width / 2 + 62, prompt_button_y);
-  click(width / 2 - 62, prompt_button_y);
+  click(width / 2 + 62, 312);
+  click(width / 2 - 62, 312);
   if (!password_submitted || !cancelled) return false;
   window->set_connection_dialog_open(false);
 
@@ -889,6 +887,15 @@ bool VerifyRustDeskDesktop() {
     window->window().dispatch_pointer_press_event(position, slint::PointerEventButton::Left);
     window->window().dispatch_pointer_release_event(position, slint::PointerEventButton::Left);
   };
+  // The custom sidebar and connection card also expose 1.7.10 controls.
+  click(535, 82);
+  if (!window->get_connect_view_only()) return false;
+  click(535, 82);
+  if (window->get_connect_view_only()) return false;
+  window->set_invite_available(true);
+  click(100, 258);
+  if (!window->get_invite_dialog_open()) return false;
+  window->set_invite_dialog_open(false);
   click(520, 184);
   click(280, 359);
   if (!connected || !opened_recent) return false;
