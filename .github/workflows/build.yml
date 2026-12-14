@@ -57,7 +57,7 @@ jobs:
         id: version
         shell: bash
         env:
-          PATCH_NUMBER: ${{ inputs.patch || (github.ref_name == 'codex/rustdesk-macos-arm64' && '1') || '0' }}
+          PATCH_NUMBER: ${{ inputs.patch || '0' }}
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
           if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
@@ -300,17 +300,12 @@ jobs:
       - name: Update xmake repositories
         run: xmake repo -u
 
-      - name: Resolve the latest stable RustDesk version
+      - name: Load the independent macOS update channel
         if: env.MAC_RUSTDESK_DESKTOP == 'true'
-        shell: bash
         run: |
-          RELEASE_TAG="$(gh api repos/rustdesk/rustdesk/releases/latest --jq '.tag_name')"
-          DISPLAY_VERSION="${RELEASE_TAG#v}"
-          if [[ ! "$DISPLAY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Unexpected RustDesk release tag: $RELEASE_TAG" >&2
-            exit 1
-          fi
-          echo "RUSTDESK_DISPLAY_VERSION=$DISPLAY_VERSION" >> "$GITHUB_ENV"
+          version=$(cat scripts/rustdesk/VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "RUSTDESK_DISPLAY_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Build CrossDesk
         run: |

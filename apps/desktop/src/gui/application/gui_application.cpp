@@ -1885,15 +1885,14 @@ int GuiApplication::Run(bool login_launch) {
   LOG_INFO("Slint backend: {}; {}", backend.backend, backend.diagnostic);
 #endif
   InitializeModules();
-#if defined(CROSSDESK_RUSTDESK_DESKTOP)
-  constexpr auto update_schedule = UpdateChecker::Schedule::ManualOnly;
-#else
-  constexpr auto update_schedule = UpdateChecker::Schedule::Automatic;
-#endif
   update_checker_ = std::make_unique<UpdateChecker>(
+#if defined(CROSSDESK_RUSTDESK_DISPLAY_VERSION)
+      CROSSDESK_RUSTDESK_DISPLAY_VERSION,
+#else
       CROSSDESK_VERSION,
+#endif
       [this] { return CheckUpdateViaProxy(config_center_->GetUpdateProxy()); },
-      update_schedule);
+      UpdateChecker::Schedule::Automatic);
 #if CROSSDESK_HAS_UPDATER
   updater_ = std::make_unique<updater::Controller>(path_manager_->GetCachePath());
 #endif

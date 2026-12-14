@@ -3,6 +3,11 @@ function setup_targets()
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
     local gui_version_defines = {version_define}
     local display_version = get_config("CROSSDESK_RUSTDESK_DISPLAY_VERSION")
+    if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) then
+        local channel = path.join(os.projectdir(), "scripts/rustdesk")
+        display_version = io.readfile(path.join(channel, "VERSION")):trim()
+        assert(display_version:match("^%d+%.%d+%.%d+$"), "Invalid RustDesk channel version")
+    end
     if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) and display_version
         and display_version:match("^%d+%.%d+%.%d+$") then
         table.insert(gui_version_defines, "CROSSDESK_RUSTDESK_DISPLAY_VERSION=\""
@@ -675,12 +680,18 @@ function setup_targets()
         add_includedirs("apps/desktop/src", {public = true})
         local update_key = get_config("CROSSDESK_UPDATE_PUBLIC_KEY") or
             os.getenv("CROSSDESK_UPDATE_PUBLIC_KEY") or ""
+        local updater_version = version_define
+        if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) then
+            update_key = io.readfile(path.join(os.projectdir(), "scripts/rustdesk/update.pub")):trim()
+            assert(#update_key == 64, "Missing RustDesk update verification key")
+            updater_version = "CROSSDESK_VERSION=\"" .. display_version .. "\""
+        end
         on_load(function ()
             assert(update_key == "" or (#update_key == 64 and update_key:match("^[0-9a-f]+$")),
                 "CROSSDESK_UPDATE_PUBLIC_KEY must be a 32-byte lowercase hex Ed25519 public key")
         end)
         add_files("apps/desktop/src/updater/update_core.cpp",
-            {defines = {version_define, "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
+            {defines = {updater_version, "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/updater/*.cpp")
             add_syslinks("Advapi32", "Shell32", "Ole32", {public = true})

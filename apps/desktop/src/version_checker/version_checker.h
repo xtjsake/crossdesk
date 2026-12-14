@@ -14,7 +14,11 @@
 
 namespace crossdesk {
 
+#ifdef CROSSDESK_RUSTDESK_DESKTOP
+inline constexpr char kUpdateServerHost[] = "update.archeworks.net";
+#else
 inline constexpr char kUpdateServerHost[] = "version.crossdesk.cn";
+#endif
 enum class UpdateCheckError { Failed, CertificateVerification };
 using UpdateCheckResult = std::variant<UpdateCheckError, VersionInfo>;
 

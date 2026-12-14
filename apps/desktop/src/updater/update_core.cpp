@@ -23,7 +23,17 @@
 namespace crossdesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
+#ifdef CROSSDESK_RUSTDESK_DESKTOP
+constexpr const char* kDownloadOrigin = "https://update.archeworks.net";
+std::string PackagePath(const std::string& version, const std::string& filename) {
+  return "/releases/" + version + "/" + filename;
+}
+#else
 constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
+std::string PackagePath(const std::string&, const std::string& filename) {
+  return "/" + filename;
+}
+#endif
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -51,6 +61,10 @@ std::vector<unsigned char> Unhex(const std::string& value, std::size_t size) {
 std::string ExpectedFilename(const std::string& platform, const std::string& version) {
   if (version.empty() || version.find_first_not_of("0123456789.-") != std::string::npos)
     throw std::runtime_error("Invalid release filename version");
+#ifdef CROSSDESK_RUSTDESK_DESKTOP
+  if (platform != "macos-arm64") throw std::runtime_error("Unsupported RustDesk platform");
+  return "RustDesk-macOS-arm64-" + version + ".pkg";
+#else
   if (platform == "windows-x64") return "crossdesk-win-x64-v" + version + ".exe";
   if (platform == "windows-x86") return "crossdesk-win-x86-v" + version + ".exe";
   if (platform == "windows-x64-portable")
@@ -66,6 +80,7 @@ std::string ExpectedFilename(const std::string& platform, const std::string& ver
       return "crossdesk-virtual-desktop-xfce-linux-" + arch + "-v" + version + ".deb";
   }
   throw std::runtime_error("Unsupported update platform");
+#endif
 }
 }  // namespace
 
@@ -104,7 +119,7 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
     throw std::runtime_error("Update platform/version does not match this installation");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
       artifact.filename != ExpectedFilename(platform, artifact.version) ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      artifact.url != std::string(kDownloadOrigin) + PackagePath(artifact.version, artifact.filename))
     throw std::runtime_error("Invalid update package metadata");
   Unhex(artifact.sha256, 32);
   return artifact;
@@ -150,7 +165,7 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
   try {
     const auto download = nlohmann::json::parse(manifest).at("downloads").at(platform);
     const auto filename = ExpectedFilename(platform, version);
-    const auto url = std::string(kDownloadOrigin) + "/" + filename;
+    const auto url = std::string(kDownloadOrigin) + PackagePath(version, filename);
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
@@ -217,7 +232,7 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   };
   bool success;
   if (proxy.url.empty()) {
-    const auto response = client.Get(("/" + artifact.filename).c_str(),
+    const auto response = client.Get(PackagePath(artifact.version, artifact.filename).c_str(),
         [&](const httplib::Response& headers) { return headers.status == 200 && !cancel.load(); }, receive);
     success = response && response->status == 200;
   } else {

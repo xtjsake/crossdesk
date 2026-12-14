@@ -111,6 +111,22 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 UpdateCheckResult ParseManifest(const std::string& body) {
   try {
     const auto manifest = nlohmann::json::parse(body);
+#ifdef CROSSDESK_RUSTDESK_DESKTOP
+    // Only signed fields enter the UI, including the manual-download target.
+    const auto platform = updater::PlatformKey(updater::ExecutablePath());
+    const auto envelope = updater::SignedDownload(body, platform);
+    const auto artifact = updater::VerifyEnvelope(envelope, updater::PublicKey(), platform, "0.0.0");
+    const auto payload = nlohmann::json::parse(
+        nlohmann::json::parse(envelope).at("payload").get<std::string>());
+    VersionInfo branded;
+    branded.version = artifact.version;
+    branded.download_url = artifact.url;
+    branded.update_envelope = envelope;
+    branded.release_date = payload.at("releaseDate").get<std::string>();
+    branded.release_name = payload.at("releaseName").get<std::string>();
+    branded.release_notes = payload.at("releaseNotes").get<std::string>();
+    return branded;
+#else
     auto info = ParseVersionInfo(manifest);
     if (info) {
 #if defined(__OHOS__)
@@ -151,6 +167,7 @@ UpdateCheckResult ParseManifest(const std::string& body) {
       return std::move(*info);
     }
     LOG_WARN("version.json does not contain a valid version");
+#endif
   } catch (const std::exception& e) {
     LOG_WARN("Failed to parse version.json: {}", e.what());
   }
