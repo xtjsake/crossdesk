@@ -305,11 +305,17 @@ jobs:
         run: |
           version=$(cat scripts/rustdesk/VERSION)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          key=$(cat scripts/rustdesk/update.pub)
+          [[ "$key" =~ ^[0-9a-f]{64}$ ]]
           echo "RUSTDESK_DISPLAY_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Build CrossDesk
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --CROSSDESK_RUSTDESK_DESKTOP=${MAC_RUSTDESK_DESKTOP} --CROSSDESK_RUSTDESK_DISPLAY_VERSION="${RUSTDESK_DISPLAY_VERSION:-}" -vyD
+          options=()
+          if [[ "$MAC_RUSTDESK_DESKTOP" == true ]]; then
+            options+=("--CROSSDESK_UPDATE_PUBLIC_KEY=$(cat scripts/rustdesk/update.pub)")
+          fi
+          xmake f "${options[@]}" --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --CROSSDESK_RUSTDESK_DESKTOP=${MAC_RUSTDESK_DESKTOP} --CROSSDESK_RUSTDESK_DISPLAY_VERSION="${RUSTDESK_DISPLAY_VERSION:-}" -vyD
           xmake b -vy crossdesk
 
       - name: Import Developer ID certificates and notarization credentials

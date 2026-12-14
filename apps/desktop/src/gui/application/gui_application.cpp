@@ -3102,10 +3102,15 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (updater_ && updater_->busy()) updater_->Cancel();
 #endif
   });
-  main->on_open_manual_download([this] {
+#ifdef CROSSDESK_RUSTDESK_DESKTOP
+  constexpr const char* update_website = "https://update.archeworks.net";
+#else
+  constexpr const char* update_website = "https://crossdesk.cn";
+#endif
+  main->on_open_manual_download([this, update_website] {
     const auto& latest = update_checker_->latest();
     OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://crossdesk.cn");
+                                                   : update_website);
   });
   main->on_open_download([this, main] {
 #if CROSSDESK_HAS_UPDATER
@@ -3143,7 +3148,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
   });
-  main->on_open_website([this] { OpenUrl("https://crossdesk.cn"); });
+  main->on_open_website([this, update_website] { OpenUrl(update_website); });
   main->on_prepare_vb_cable([this] {
 #ifdef _WIN32
     std::lock_guard lock(incoming_microphone_mutex_);

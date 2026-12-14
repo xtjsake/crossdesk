@@ -4,14 +4,10 @@ function setup_targets()
     local gui_version_defines = {version_define}
     local display_version = get_config("CROSSDESK_RUSTDESK_DISPLAY_VERSION")
     if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) then
-        local channel = path.join(os.projectdir(), "scripts/rustdesk")
-        display_version = io.readfile(path.join(channel, "VERSION")):trim()
-        assert(display_version:match("^%d+%.%d+%.%d+$"), "Invalid RustDesk channel version")
-    end
-    if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) and display_version
-        and display_version:match("^%d+%.%d+%.%d+$") then
-        table.insert(gui_version_defines, "CROSSDESK_RUSTDESK_DISPLAY_VERSION=\""
-            .. display_version .. "\"")
+        if not display_version or not display_version:match("^%d+%.%d+%.%d+$") then
+            raise("Set CROSSDESK_RUSTDESK_DISPLAY_VERSION from scripts/rustdesk/VERSION")
+        end
+        table.insert(gui_version_defines, "CROSSDESK_RUSTDESK_DISPLAY_VERSION=\"" .. display_version .. "\"")
     end
     local windows_resource_defines = {
         "CROSSDESK_VERSION_STRING=\"" .. crossdesk_version .. "\""
@@ -682,8 +678,7 @@ function setup_targets()
             os.getenv("CROSSDESK_UPDATE_PUBLIC_KEY") or ""
         local updater_version = version_define
         if is_config("CROSSDESK_RUSTDESK_DESKTOP", true) then
-            update_key = io.readfile(path.join(os.projectdir(), "scripts/rustdesk/update.pub")):trim()
-            assert(#update_key == 64, "Missing RustDesk update verification key")
+            if #update_key ~= 64 then raise("Missing RustDesk update verification key") end
             updater_version = "CROSSDESK_VERSION=\"" .. display_version .. "\""
         end
         on_load(function ()
