@@ -649,7 +649,9 @@ int SessionDeviceManager::StartKeyboardCapturer() {
           auto *devices = static_cast<SessionDeviceManager *>(user_ptr);
           // Native hooks only enqueue; forwarding and logging stay off the
           // hook thread so they cannot trigger LowLevelHooksTimeout.
-          if (devices->captured_keyboard_inputs_.Push({key_code, is_down, scan_code, extended}) &&
+          const auto caps_lock = devices->keyboard_capturer_->CapturedCapsLock();
+          if (devices->captured_keyboard_inputs_.Push(
+                  {key_code, is_down, scan_code, extended, caps_lock}) &&
               devices->keyboard_wakeup_) devices->keyboard_wakeup_();
         }
       },
@@ -1030,8 +1032,7 @@ void SessionDeviceManager::DrainCapturedKeyboardInput() {
   }
   for (const auto& event : inputs.events) {
     if (event.text.empty()) {
-      const auto& key = event.key;
-      owner_.keyboard_.SendKeyCommand(key.key_code, key.is_down, key.scan_code, key.extended);
+      owner_.keyboard_.SendKeyCommand(event.key);
     } else {
       owner_.keyboard_.SendText(event.text);
     }
@@ -1049,9 +1050,9 @@ bool SessionDeviceManager::SendTextCommand(const std::string& text,
 
 bool SessionDeviceManager::SendKeyboardCommand(int key_code, bool is_down,
                                                uint32_t scan_code,
-                                               bool extended) {
-  return keyboard_capturer_ && keyboard_capturer_->SendKeyboardCommand(
-                                   key_code, is_down, scan_code, extended) == 0;
+                                               bool extended, std::optional<bool> caps_lock) {
+  return keyboard_capturer_ && keyboard_capturer_->SendKeyboardCommandWithState(
+                                   key_code, is_down, scan_code, extended, caps_lock) == 0;
 }
 
 bool SessionDeviceManager::ReleaseTouch(const std::string& id) {

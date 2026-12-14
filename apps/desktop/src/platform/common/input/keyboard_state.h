@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -41,6 +42,7 @@ struct KeyboardInput {
   bool is_down = false;
   uint32_t scan_code = 0;
   bool extended = false;
+  std::optional<bool> caps_lock = std::nullopt;
 };
 
 inline bool IsKeyboardModifier(int key_code) {

@@ -67,5 +67,19 @@ int main() {
   ok &= ExpectEqual("parsed scan 1", parsed.ks.pressed_keys[1].scan_code, 29);
   ok &= ExpectTrue("parsed extended 1", parsed.ks.pressed_keys[1].extended);
 
+  action.type = crossdesk::ControlType::keyboard;
+  action.k = {0x14, 0x3A, false, crossdesk::KeyFlag::key_down};
+  for (bool locked : {true, false}) {
+    action.caps_lock = locked;
+    ok &= ExpectTrue("absolute Caps Lock", parsed.from_json(action.to_json()) &&
+                                          parsed.caps_lock == locked);
+  }
+  action.caps_lock.reset();
+  ok &= ExpectTrue("legacy key has no lock state",
+                   crossdesk::RemoteAction::FromJson(action.to_json(), parsed) &&
+                   !parsed.caps_lock.has_value());
+  ok &= ExpectTrue("reject invalid lock state", !parsed.from_json(
+      R"({"type":1,"keyboard":{"key_value":20,"flag":0,"caps_lock":1}})"));
+
   return ok ? 0 : 1;
 }

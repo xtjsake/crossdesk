@@ -324,6 +324,9 @@ CGEventRef eventCallback(CGEventTapProxy proxy, CGEventType type,
     // corresponding remote release. Never start a hold from a repeat.
     if (!was_captured && (!is_key_down ||
         CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat))) return event;
+    // A missed FlagsChanged (or a focus change) must not leave the next
+    // physical key using a stale lock state. Keep Shift independent.
+    keyboard_capturer->caps_lock_flag_ = (flags & kCGEventFlagMaskAlphaShift) != 0;
     if (keyboard_capturer->CaptureLayoutText(key_code, event, is_key_down)) return nullptr;
     if (key_code == kVK_ANSI_KeypadEnter) {
       // Keypad Enter shares VK_RETURN; the extended scan code keeps it
@@ -545,7 +548,7 @@ static bool NextMacCapsLockState(bool cg_event_locked, bool hid_locked) {
   return !(cg_event_locked || hid_locked);
 }
 
-static bool ToggleMacCapsLockState(bool& caps_locked) {
+static bool SetMacCapsLockState(std::optional<bool> requested, bool& caps_locked) {
   io_service_t service = IOServiceGetMatchingService(
       kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass));
   if (!service) {
@@ -558,12 +561,16 @@ static bool ToggleMacCapsLockState(bool& caps_locked) {
   if (kr != KERN_SUCCESS || connect == IO_OBJECT_NULL) {
     return false;
   }
-  bool locked = false;
-  kr = IOHIDGetModifierLockState(connect, kIOHIDCapsLockState, &locked);
-  if (kr == KERN_SUCCESS) {
-    caps_locked = NextMacCapsLockState(caps_locked, locked);
-    kr = IOHIDSetModifierLockState(connect, kIOHIDCapsLockState, caps_locked);
+  if (requested.has_value()) {
+    // Set an explicit target even when HID and the session disagree.
+    caps_locked = *requested;
+  } else {
+    bool locked = false;
+    kr = IOHIDGetModifierLockState(connect, kIOHIDCapsLockState, &locked);
+    if (kr == KERN_SUCCESS) caps_locked = NextMacCapsLockState(caps_locked, locked);
   }
+  if (kr == KERN_SUCCESS)
+    kr = IOHIDSetModifierLockState(connect, kIOHIDCapsLockState, caps_locked);
   IOServiceClose(connect);
   return kr == KERN_SUCCESS;
 }
@@ -571,6 +578,12 @@ static bool ToggleMacCapsLockState(bool& caps_locked) {
 int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
                                                  uint32_t scan_code,
                                                  bool extended) {
+  return SendKeyboardCommandWithState(key_code, is_down, scan_code, extended, std::nullopt);
+}
+
+int PlatformKeyboardCapturer::SendKeyboardCommandWithState(
+    int key_code, bool is_down, uint32_t scan_code, bool extended,
+    std::optional<bool> caps_lock) {
   auto key_it = vkCodeToCGKeyCode.find(key_code);
   if (key_it != vkCodeToCGKeyCode.end()) {
     const bool keypad_enter =
@@ -578,6 +591,10 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
     const CGKeyCode cg_key_code = keypad_enter
         ? static_cast<CGKeyCode>(kVK_ANSI_KeypadEnter)
         : static_cast<CGKeyCode>(key_it->second);
+
+    // A physical Mac lock transition is a single flags-changed event. The
+    // wire key-up only ends the press for the peer's held-key bookkeeping.
+    if (cg_key_code == kVK_CapsLock && !is_down) return 0;
 
     CGEventSourceRef source =
         CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
@@ -592,14 +609,16 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
       return -1;
     }
 
-    bool caps_locked =
+    bool caps_locked = caps_lock.has_value() ? *caps_lock :
         (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) &
          kCGEventFlagMaskAlphaShift) != 0;
-    if (cg_key_code == kVK_CapsLock && is_down &&
-        !ToggleMacCapsLockState(caps_locked)) {
-      CFRelease(event);
-      LOG_ERROR("ToggleMacCapsLockState failed");
-      return -1;
+    if (cg_key_code == kVK_CapsLock) {
+      if (!SetMacCapsLockState(caps_lock, caps_locked)) {
+        CFRelease(event);
+        LOG_ERROR("SetMacCapsLockState failed");
+        return -1;
+      }
+      CGEventSetType(event, kCGEventFlagsChanged);
     }
 
     CGEventFlags flags =

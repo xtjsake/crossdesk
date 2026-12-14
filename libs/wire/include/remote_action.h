@@ -302,6 +302,9 @@ struct RemoteAction {
   uint32_t lock_request_id = 0;
   bool lock_accepted = false;
 
+  // Absolute lock state from a Mac keyboard. Older peers send only key edges.
+  std::optional<bool> caps_lock;
+
   // Optional order of pointer events across the motion and reliable streams.
   uint64_t pointer_sequence = 0;
   int mouse_display = -1;  // An absolute pointer target, or the host-selected display.

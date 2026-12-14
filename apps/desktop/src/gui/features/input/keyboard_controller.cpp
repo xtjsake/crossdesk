@@ -281,7 +281,12 @@ void KeyboardController::ReleaseInferredWindowShift() {
 
 int KeyboardController::SendKeyCommand(int key_code, bool is_down,
                                        uint32_t scan_code, bool extended) {
-  KeyboardInput input{key_code, is_down, scan_code, extended};
+  return SendKeyCommand({key_code, is_down, scan_code, extended});
+}
+
+int KeyboardController::SendKeyCommand(const KeyboardInput& input) {
+  const int key_code = input.key_code;
+  const bool is_down = input.is_down;
   if (!paste_queue_.empty()) {
     QueueAfterPaste(CapturedKeyboardQueue::Event{input, {}});
     return 0;
@@ -381,8 +386,7 @@ void KeyboardController::FlushPendingPaste() {
   queued.pop_front();
   for (const auto& event : queued) {
     if (const auto* key_event = std::get_if<CapturedKeyboardQueue::Event>(&event)) {
-      const auto& key = key_event->key;
-      if (key_event->text.empty()) SendKeyCommand(key.key_code, key.is_down, key.scan_code, key.extended);
+      if (key_event->text.empty()) SendKeyCommand(key_event->key);
       else SendText(key_event->text);
     } else {
       ReplayPointer(std::get<DeferredPointer>(event));
@@ -391,7 +395,7 @@ void KeyboardController::FlushPendingPaste() {
 }
 
 void KeyboardController::ForwardKey(const KeyboardInput& input) {
-  auto [key_code, is_down, scan_code, extended] = input;
+  auto [key_code, is_down, scan_code, extended, caps_lock] = input;
   if (scan_code == 0) {
     PopulateWindowsKeyMetadataFromVk(key_code, &scan_code, &extended);
   }
@@ -416,6 +420,7 @@ void KeyboardController::ForwardKey(const KeyboardInput& input) {
   action.k.key_value = key_code;
   action.k.scan_code = scan_code;
   action.k.extended = extended;
+  action.caps_lock = caps_lock;
 
   owner_.SendRemoteInput(action);
 
@@ -424,7 +429,8 @@ void KeyboardController::ForwardKey(const KeyboardInput& input) {
 }
 
 bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
-                                         uint32_t scan_code, bool extended) {
+                                         uint32_t scan_code, bool extended,
+                                         std::optional<bool> caps_lock) {
 #if _WIN32
   if (owner_.privacy_.Engaged() && !IsWindowsPrivacyDesktopAvailable()) {
     owner_.privacy_.SuspendForDesktop();
@@ -482,7 +488,7 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
   }
 #endif
   return owner_.devices_.SendKeyboardCommand(key_code, is_down, scan_code,
-                                             extended);
+                                             extended, caps_lock);
 }
 
 InputOutcome KeyboardController::ApplyRemoteEvent(const std::string& remote_id,
@@ -493,16 +499,16 @@ InputOutcome KeyboardController::ApplyRemoteEvent(const std::string& remote_id,
   const bool is_down = action.k.flag == KeyFlag::key_down;
   auto& state = remote_states_[remote_id];
 #ifdef __APPLE__
-  // macOS toggles its HID lock explicitly. Deduplicate against this peer's
-  // reconciled keys, which are also cleared on disconnect.
-  if (key.key_code == kVkCapsLock &&
+  // Deduplicate legacy toggles. An absolute lock command is idempotent and
+  // must still take effect if the previous release was lost.
+  if (key.key_code == kVkCapsLock && !action.caps_lock.has_value() &&
       is_down == (state.pressed_keys.count(key.Id()) != 0)) {
     state.last_seen_tick = static_cast<uint32_t>(SDL_GetTicks());
     return InputOutcome::applied;
   }
 #endif
   const bool injected =
-      InjectRemoteKey(key.key_code, is_down, key.scan_code, key.extended);
+      InjectRemoteKey(key.key_code, is_down, key.scan_code, key.extended, action.caps_lock);
 
   state.last_seen_tick = static_cast<uint32_t>(SDL_GetTicks());
   if (injected) {

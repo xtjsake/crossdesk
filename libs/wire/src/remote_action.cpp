@@ -319,6 +319,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
                             {"scan_code", action.k.scan_code},
                             {"extended", action.k.extended},
                             {"flag", action.k.flag}};
+      if (action.caps_lock.has_value())
+        object["keyboard"]["caps_lock"] = *action.caps_lock;
       break;
     case ControlType::keyboard_state: {
       json keys = json::array();
@@ -505,6 +507,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
   bool owns_host_info = false;
   try {
     const json object = json::parse(json_string);
+    output.caps_lock.reset();
     output.display_resolutions.clear();
     output.preferred_display_resolutions.clear();
     output.type = static_cast<ControlType>(object.at("type").get<int>());
@@ -585,6 +588,11 @@ bool RemoteAction::FromJson(const std::string& json_string,
             output.text.find('\0') != std::string::npos) return false;
         break;
       case ControlType::keyboard:
+        if (object.at("keyboard").contains("caps_lock")) {
+          const auto& lock = object.at("keyboard").at("caps_lock");
+          if (!lock.is_boolean()) return false;
+          output.caps_lock = lock.get<bool>();
+        }
         output.k.key_value =
             object.at("keyboard").at("key_value").get<std::size_t>();
         output.k.scan_code = object.at("keyboard").value("scan_code", 0u);

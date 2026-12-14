@@ -6,6 +6,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -32,6 +33,7 @@ class KeyboardController {
 public:
   explicit KeyboardController(GuiRuntime &owner);
 
+  int SendKeyCommand(const KeyboardInput& input);
   int SendKeyCommand(int key_code, bool is_down, uint32_t scan_code = 0,
                      bool extended = false);
   // Native capture and window key events are drained on the UI thread.
@@ -104,7 +106,7 @@ private:
                        bool extended);
   InputOutcome InjectRemoteText(const std::string& text);
   bool InjectRemoteKey(int key_code, bool is_down, uint32_t scan_code,
-                       bool extended);
+                       bool extended, std::optional<bool> caps_lock = std::nullopt);
   // Caller holds remote_input_mutex_. Copy the id because this erases state.
   bool ReleaseRemotePressedKeysLocked(std::string remote_id, const char* reason);
 

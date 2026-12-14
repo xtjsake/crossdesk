@@ -122,7 +122,7 @@ public:
 #endif
   bool SendTextCommand(const std::string& text, const TextInputContext& context = {});
   bool SendKeyboardCommand(int key_code, bool is_down, uint32_t scan_code,
-                           bool extended);
+                           bool extended, std::optional<bool> caps_lock = std::nullopt);
   bool SupportsNativePen() const {
 #ifdef _WIN32
     // Both devices use the same synthetic pointer API and desktop permission.

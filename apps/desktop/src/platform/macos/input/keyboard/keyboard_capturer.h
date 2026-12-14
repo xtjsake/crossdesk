@@ -33,6 +33,9 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   bool HandleWindowKey(CGEventRef event);
   bool SupportsTextInput() const override { return true; }
   int SendTextCommand(const std::string& text) override;
+  std::optional<bool> CapturedCapsLock() const override { return caps_lock_flag_; }
+  int SendKeyboardCommandWithState(int key_code, bool is_down, uint32_t scan_code,
+                                   bool extended, std::optional<bool> caps_lock) override;
   int SendKeyboardCommand(int key_code, bool is_down,
                           uint32_t scan_code = 0,
                           bool extended = false) override;

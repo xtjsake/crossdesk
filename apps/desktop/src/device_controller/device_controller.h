@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -90,6 +91,13 @@ class KeyboardCapturer : public DeviceController {
   virtual int SendTextCommand(const std::string&) { return -1; }
   virtual int SendTextCommand(const std::string& text, const TextInputContext&) {
     return SendTextCommand(text);
+  }
+  // Sample synchronously in the native callback, before the next key is queued.
+  virtual std::optional<bool> CapturedCapsLock() const { return std::nullopt; }
+  virtual int SendKeyboardCommandWithState(int key_code, bool is_down,
+                                           uint32_t scan_code, bool extended,
+                                           std::optional<bool> /*caps_lock*/) {
+    return SendKeyboardCommand(key_code, is_down, scan_code, extended);
   }
   virtual int SendKeyboardCommand(int key_code, bool is_down,
                                   uint32_t scan_code = 0,
