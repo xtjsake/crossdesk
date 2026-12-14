@@ -43,9 +43,9 @@ class MouseController : public DeviceController {
   // Complete frame for one device. Unchanged contacts have phase stationary.
   virtual bool InjectTouch(const std::vector<TouchContact>&, const DisplayInfo&) { return false; }
   virtual void ClearTouchTapHistory() {}
-  // Bits 0/1/2 are left/right/middle. Return the subset confirmed released,
+  // Bits follow MouseButtonIndex. Return the subset confirmed released,
   // including buttons already up. Must not require valid display geometry.
-  virtual unsigned ReleasePressedButtons(unsigned mask = 7) = 0;
+  virtual unsigned ReleasePressedButtons(unsigned mask = kAllMouseButtons) = 0;
   virtual void UpdateDisplayInfoList(
       const std::vector<DisplayInfo>&) {}
 };
@@ -67,7 +67,7 @@ class KeyboardCapturer : public DeviceController {
   void SetTextCallback(std::function<void(std::string)> callback) {
     on_text_ = std::move(callback);
   }
-  void SetLayoutMode(KeyboardLayoutMode mode) { layout_mode_ = mode; }
+  virtual void SetLayoutMode(KeyboardLayoutMode mode) { layout_mode_ = mode; }
   void SetCaptureFilter(std::function<bool()> filter) {
     capture_filter_ = std::move(filter);
   }
@@ -108,7 +108,6 @@ class KeyboardCapturer : public DeviceController {
   bool UsesLayoutText() const { return layout_mode_ != KeyboardLayoutMode::Physical; }
   std::atomic<KeyboardLayoutMode> layout_mode_{KeyboardLayoutMode::Physical};
 
- private:
   std::function<bool()> capture_filter_;
   OnLocalFullscreen on_local_fullscreen_ = nullptr;
 };
