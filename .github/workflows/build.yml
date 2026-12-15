@@ -51,8 +51,6 @@ jobs:
     # Resolve the date once for every desktop build and the release job.
     steps:
       - uses: actions/checkout@v5
-      - name: Check shared client version
-        run: python3 scripts/version.py check client
       - name: Resolve desktop version
         id: version
         shell: bash
@@ -60,7 +58,10 @@ jobs:
           PATCH_NUMBER: ${{ inputs.patch || '0' }}
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
-          if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/codex/rustdesk-macos-arm64 && -z "$CROSSDESK_DESKTOP_VERSION" ]]; then
+            VERSION_REF=$(cat scripts/rustdesk/UPSTREAM)
+            [[ "$VERSION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?-[0-9]{8}$ ]]
+          elif [[ "${GITHUB_REF}" == refs/heads/* ]]; then
             VERSION_REF="${CROSSDESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
             if [[ ! "${VERSION_REF}" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]]; then
               echo "::error::desktop_version must be a numeric version such as 1.7.2"
@@ -97,6 +98,12 @@ jobs:
             VERSION_NUM="v${VERSION_BASE}-${PATCH_NUMBER}-${BUILD_DATE}"
           else
             VERSION_NUM="v${VERSION_BASE}-${BUILD_DATE}"
+          fi
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            python3 scripts/version.py check client --release "${VERSION_NUM}"
+          else
+            python3 scripts/version.py check client
           fi
 
           echo "version=${VERSION_NUM}" >> "$GITHUB_OUTPUT"

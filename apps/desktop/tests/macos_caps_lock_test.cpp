@@ -54,7 +54,7 @@ int main() {
   g_user_ptr = &context;
   g_on_key_action = [](int code, bool down, uint32_t scan, bool extended, void* data) {
     auto& ctx = *static_cast<Context*>(data);
-    ctx.queue.Push({code, down, scan, extended, ctx.controller.CapturedCapsLock()});
+    ctx.queue.Push({code, down, scan, extended, false, ctx.controller.CapturedCapsLock()});
   };
   auto capture = [&](CGEventType type, CGKeyCode code, CGEventFlags flags) {
     auto event = CGEventCreateKeyboardEvent(nullptr, code, type != kCGEventKeyUp);
@@ -68,6 +68,7 @@ int main() {
   auto deliver = [&] {
     for (const auto& event : queue.Drain().events) {
       const auto& key = event.key;
+      if (key.preserve_metadata || !key.caps_lock.has_value()) return false;
       RemoteAction action{}, decoded{};
       action.type = ControlType::keyboard;
       action.k = {size_t(key.key_code), key.scan_code, key.extended,
