@@ -376,7 +376,8 @@ int KeyboardController::SendKeyCommand(KeyboardInput input) {
     if (!is_down) suppressed_paste_key_ = 0;
     return 0;
   }
-  if (key_code == kVkReturn && !preserve_metadata && HandleGameModeEnter(is_down, extended))
+  if (key_code == kVkReturn && !input.preserve_metadata &&
+      HandleGameModeEnter(is_down, input.extended))
     return 0;
   if (is_down && IsPasteShortcut(key_code)) {
     const auto sample = owner_.clipboard_.PreparePaste();
