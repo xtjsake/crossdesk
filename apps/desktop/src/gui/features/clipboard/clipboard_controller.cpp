@@ -24,7 +24,8 @@ bool ConnectedViewer(const gui_detail::RemoteSession& session) {
 
 bool CanQueueViewerText(const gui_detail::RemoteSession& session) {
   return !session.closing_ && session.control_mouse_ && !session.view_only_ &&
-         (session.stream_window_open_ || session.clipboard_focused_);
+         (session.stream_window_open_ || session.clipboard_focused_ ||
+          session.clipboard_target_ == gui_detail::RemoteSession::ClipboardTarget::Gallery);
 }
 
 #if defined(__linux__) && !defined(__OHOS__)
@@ -76,6 +77,8 @@ void ClipboardController::SetEventType(uint32_t event_type) {
 uint32_t ClipboardController::event_type() const { return event_type_; }
 
 void ClipboardController::SetInputCaptured(const std::shared_ptr<gui_detail::RemoteSession>& viewer) {
+  if (auto deferred = deferred_file_session_.lock(); deferred && !deferred->IsFileClipboardTarget())
+    deferred_file_session_.reset();
   std::lock_guard lock(pending_mutex_);
   if (viewer) {
     if (captured_file_session_.lock() == viewer) return;
@@ -647,8 +650,7 @@ bool ClipboardController::HasLocalRecipient() {
       if (!session || !session->clipboard_sync_enabled_ || !ConnectedViewer(*session)) continue;
       // A file offer can still be pasted after focus or control moves away.
       if (local_files_ || file_offer_ || session->clipboard_focused_) return true;
-      if (session->stream_window_open_ && session->last_focused_stream_ &&
-          session->control_mouse_) return true;
+      if (session->IsFileClipboardTarget() && session->control_mouse_) return true;
     }
   }
   for (const auto& id : owner_.ConnectedControllers())
@@ -759,8 +761,7 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
   if (!snapshot) return;
   auto files = std::move(*snapshot);
   ClipboardImage image;
-  // Preserve file and text priority. A rich document may supply a bitmap
-  // preview alongside its text. Do not materialize a pre-session image.
+  // Do not materialize a pre-session image.
   // X11 can report an ownership change just before SDL learns the formats.
   const bool check_image = !change || (!baseline && (change != sampled_change_ ||
       (kPollClipboardContents && !last_image_ && update == LocalUpdate::ExternalChange)));
@@ -769,14 +770,16 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
     std::lock_guard lock(file_sessions_mutex_);
     return !file_sessions_.empty();
   };
-  if (files.empty() && check_image && has_file_channel()) {
-    auto captured = Clipboard::GetImage(file_sequence);
+  if (check_image && has_file_channel()) {
+    auto captured = Clipboard::GetImage(file_sequence, files);
     if (!captured || (kPollClipboardContents && change != LocalChangeCount())) {
       read_interrupted_ = true;
       next_poll_ = now + std::chrono::milliseconds(16);
       return;
     }
     image = std::move(*captured);
+    // Keep the original files as a fallback until we have native pixels.
+    if (image) files.clear();
   } else if (files.empty() && !check_image && last_image_ && !baseline) {
     // Linux polls even when its native change counter has not advanced.
     if (local_files_) SendLocalFiles(false);

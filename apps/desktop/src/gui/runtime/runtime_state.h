@@ -9,6 +9,7 @@
 
 #include <stream_names.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -61,6 +62,7 @@ struct InfrastructureState {
 
 struct RecentConnectionsState {
   std::shared_ptr<Thumbnail> thumbnail_;
+  std::atomic<bool> password_save_warning_{false};
   std::vector<std::pair<std::string, Thumbnail::RecentConnection>>
       recent_connections_;
   std::vector<std::string> recent_connection_ids_;
@@ -222,11 +224,22 @@ struct ConnectionState {
   std::unordered_map<std::string, MiniRtcConnectionStatus> connection_status_;
   std::unordered_map<std::string, uint64_t> controller_connection_epochs_;
   uint64_t next_controller_connection_epoch_ = 0;
-  struct DisplayWindowSubscription {
-    std::vector<int> slots;
-    bool separate_cursor;
+  // One entry per connected controller. Closing its detached windows must
+  // leave the main view and the default target for input intact.
+  struct ControllerDisplays {
+    int main_slot = 0;
+    bool separate_main_cursor = true;
+    std::vector<int> windows;
+    bool separate_window_cursor = false;
+
+    bool Wants(int slot) const {
+      return main_slot == slot || std::binary_search(windows.begin(), windows.end(), slot);
+    }
+    bool SeparateCursor(int slot) const {
+      return main_slot == slot ? separate_main_cursor : separate_window_cursor;
+    }
   };
-  std::unordered_map<std::string, DisplayWindowSubscription> controller_display_windows_;
+  std::unordered_map<std::string, ControllerDisplays> controller_displays_;
   std::unordered_set<std::string> cursor_image_controllers_;
   struct ControllerHost {
     std::string name;
@@ -234,8 +247,12 @@ struct ConnectionState {
 #ifdef __APPLE__
     std::optional<bool> advertised_key_events;
     std::chrono::steady_clock::time_point keyboard_retry_at{};
+    bool NeedsLegacyImeHint() const {
+      return platform == HostPlatform::Windows || platform == HostPlatform::Linux;
+    }
     std::optional<bool> PrefersImeKeys(bool prefer_key_events) const {
-      if (platform == HostPlatform::Windows || platform == HostPlatform::Linux)
+      if (NeedsLegacyImeHint() || platform == HostPlatform::Android ||
+          platform == HostPlatform::IOS || platform == HostPlatform::HarmonyOS)
         return prefer_key_events;
       return std::nullopt;
     }

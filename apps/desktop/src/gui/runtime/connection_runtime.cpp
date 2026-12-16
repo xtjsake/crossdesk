@@ -369,7 +369,7 @@ void GuiRuntime::HandleServerControllerDisconnected(
     std::unique_lock lock(connection_status_mutex_);
     connection_status_.erase(remote_id);
     controller_connection_epochs_.erase(remote_id);
-    controller_display_windows_.erase(remote_id);
+    controller_displays_.erase(remote_id);
     cursor_image_controllers_.erase(remote_id);
     incoming_controllers_changed_ = true;
     preview_subscriptions_.Remove(remote_id);
@@ -463,12 +463,15 @@ void GuiRuntime::HandleScreenLock() {
     policy = {config_center_->IsLockOnDisconnect(), HasOtherLockControllers()};
   }
   if (request && IsAuthorizedController(request->id)) {
+    // The session bus query can block. Recheck the connection and deadline under the mutex afterwards.
+    const bool already_locked = std::chrono::steady_clock::now() < request->deadline &&
+                                QueryScreenLock() == ScreenLockState::locked;
     std::unique_lock lock(connection_status_mutex_);
     const auto epoch = controller_connection_epochs_.find(request->id);
     if (epoch != controller_connection_epochs_.end() && epoch->second == request->epoch) {
       const bool accepted = !stopping_ && !config_center_->IsLockOnDisconnect() &&
           disconnect_lock_.IsOnlyController(request->id) && !HasOtherLockControllers() &&
-          std::chrono::steady_clock::now() < request->deadline && LockScreen();
+          std::chrono::steady_clock::now() < request->deadline && (already_locked || LockScreen());
       lock.unlock();
       SendDisconnectLockResult(request->id, request->request, accepted);
     }
@@ -545,6 +548,8 @@ bool GuiRuntime::CanRegisterDevice() {
 }
 
 void GuiRuntime::TickSignalReconnect() {
+  if (network_time_ != NetworkTimeStatus::System || config_center_->IsRoughtimeEnabled())
+    UpdateNetworkTime();
   const auto status = signal_status_.load();
   // MiniRTC owns transport backoff (including server retry_after and TLS
   // failures). A stalled setup or login can remain offline with no retry queued.
@@ -675,7 +680,8 @@ void GuiRuntime::CloseRemoteSession(std::shared_ptr<RemoteSession> props) {
       : std::shared_future<void>{};
   session_cleanup_tasks_[props->remote_id_] = session_cleanup_queue_.PostTask(
       [props, peer_closed, frame_snapshot, video_width, video_height, platform,
-       thumbnail = props->history_store_, queued_at]() mutable {
+       thumbnail = props->history_store_, queued_at,
+       warned = props->password_save_warning_shown_, &warning = password_save_warning_]() mutable {
         if (peer_closed.valid()) peer_closed.get();
         else if (props->peer_events_) props->peer_events_->Deactivate();
         if (thumbnail && props->was_connected_) {
@@ -688,14 +694,17 @@ void GuiRuntime::CloseRemoteSession(std::shared_ptr<RemoteSession> props) {
                                             direct->channel->peer_fingerprint}
                      : Thumbnail::LanTarget{};
           const auto& record_id = props->DeviceRecordId();
+          bool password_failed = false;
           if (thumbnail->SaveToThumbnail(
                   nv12, video_width, video_height, record_id,
                   props->remote_host_name_,
                   props->remember_password_ ? props->remote_password_ : "",
                   platform, direct ? &target : nullptr, props->history_generation_,
-                  props->history_password_revision_, props->used_temporary_password_) != 0) {
+                  props->history_password_revision_, props->used_temporary_password_,
+                  &password_failed) != 0) {
             LOG_ERROR("Failed to save recent connection");
           }
+          if (password_failed && !warned) warning = true;
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - queued_at).count();

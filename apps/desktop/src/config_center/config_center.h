@@ -52,7 +52,8 @@ class ConfigCenter {
   enum class LANGUAGE {
     CHINESE = 0, ENGLISH = 1, RUSSIAN = 2, TRADITIONAL_CHINESE = 3,
     JAPANESE = 4, KOREAN = 5, GERMAN = 6, FRENCH = 7, SPANISH = 8,
-    BRAZILIAN_PORTUGUESE = 9, TURKISH = 10, HEBREW = 11, SYSTEM = 12
+    BRAZILIAN_PORTUGUESE = 9, TURKISH = 10, HEBREW = 11, VIETNAMESE = 12,
+    SYSTEM = 13
   };
   // config.ini and numeric console commands reserve 10 for "follow system".
   static constexpr int kSystemLanguageSetting = 10;
@@ -71,6 +72,14 @@ class ConfigCenter {
     FORCE_TCP = MiniRtcTurnForceTcp,
     FORCE_UDP_TCP = MiniRtcTurnForceUdpTcp
   };
+  // Both the script interface and the interactive console use these names.
+  static constexpr std::array kTurnModeNames{"off", "auto", "udp", "tcp", "relay"};
+  static std::optional<TURN_MODE> ParseTurnMode(const std::string& name) {
+    for (std::size_t i = 0; i < kTurnModeNames.size(); ++i) {
+      if (name == kTurnModeNames[i]) return static_cast<TURN_MODE>(i);
+    }
+    return std::nullopt;
+  }
 
  public:
   enum class LoadMode { RepairFile, ReadOnly };
@@ -97,13 +106,15 @@ class ConfigCenter {
   int SetVideoEncodeFormat(VIDEO_ENCODE_FORMAT video_encode_format);
   int SetTurnMode(TURN_MODE turn_mode);
   int SetForceRelay(bool force_relay);
+  int SetRoughtimeEnabled(bool enabled);
+  bool IsRoughtimeEnabled() const { return roughtime_enabled_.load(); }
   int SetServerHost(const std::string& signal_server_host);
   int SetServerPort(int signal_server_port);
   static std::optional<std::string> NormalizeSignalingProxy(const std::string& proxy);
   static std::optional<std::string> NormalizeNetworkProxy(const std::string& proxy);
   ProxySettings GetProxySettings() const;
 #ifdef _WIN32
-  bool RestoreProxyFromHostConfig(const std::string& snapshot);
+  bool RestoreNetworkFromHostConfig(const std::string& snapshot);
 #endif
   HttpProxyRoute GetUpdateProxy() const;
   int SetProxySettings(ProxySettings draft, const std::optional<std::string>& new_password = {});
@@ -294,6 +305,7 @@ class ConfigCenter {
 #endif
   std::atomic<bool> lock_on_disconnect_{false};
   std::atomic<KeepAwakeMode> keep_awake_{KeepAwakeMode::off};
+  std::atomic<bool> roughtime_enabled_{false};
   std::atomic<bool> trusted_devices_only_{false};
   std::atomic<bool> save_remote_previews_{true};
   std::atomic<bool> pause_video_when_minimized_{true};

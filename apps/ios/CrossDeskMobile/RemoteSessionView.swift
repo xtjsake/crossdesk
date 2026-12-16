@@ -293,8 +293,20 @@ struct RemoteSessionView: View {
             // Video and touch share the same bounds. Floating controls stay in the safe area.
             .ignoresSafeArea(.container, edges: videoEdges)
             .ignoresSafeArea(.keyboard)
+            .onValueChange(of: mouseBarFollowsPointer ? mouseLayout?.pan : nil) { pan in
+                guard let pan else {
+                    if viewport.freelyPanned { viewport = RemoteViewportState(scale: viewport.scale) }
+                    return
+                }
+                // Retain the edge pan so reversing direction moves the mouse immediately.
+                guard abs(pan.width) > 0.001 || abs(pan.height) > 0.001 else { return }
+                if keyboardInputVisible { keyboardViewport = .keepViewport }
+                viewport = RemoteViewportState(scale: viewport.scale,
+                    offset: CGSize(width: viewport.offset.width + pan.width,
+                                   height: viewport.offset.height + pan.height - lift), freelyPanned: true)
+            }
             .onValueChange(of: surfaceFrame.width > surfaceFrame.height && viewport.scale == 1) { landscapeAtFit in
-                if landscapeAtFit && session.preferences.fixedMousePointer {
+                if landscapeAtFit && fixedMousePointer {
                     mouseInput.virtualPointer = nil
                     viewport = RemoteViewportState()
                 }
@@ -458,12 +470,14 @@ struct RemoteSessionView: View {
         .onValueChange(of: session.nativeTouchEnabled) { _ in
             mouseInput.showsHardwareCursor = false
         }
-        .onValueChange(of: session.preferences.fixedMousePointer) { pinned in
+        .onValueChange(of: fixedMousePointer) { pinned in
             mouseInput.releaseAll()
             if pinned { mouseInput.virtualPointer = nil }
+            if !pinned && viewport.freelyPanned { viewport = RemoteViewportState(scale: viewport.scale) }
         }
         .onValueChange(of: gameActive) { active in
             if !active { editingGameControls = false }
+            mouseInput.showsHardwareCursor = false
         }
         .onValueChange(of: session.preferences.mouseControlMode) { _ in
             mouseInput.releaseAll()
@@ -556,7 +570,7 @@ struct RemoteSessionView: View {
 
     private var disconnectMessage: LocalizedStringKey {
         if session.disconnectLockRequest != 0 { return "正在请求锁屏…" }
-        if session.disconnectLockFailed { return "未能确认锁屏，连接已保留。" }
+        if session.disconnectLockFailed { return "锁屏未成功，请手动锁屏后再断开连接。" }
         if session.lockOnDisconnect == true { return "所有控制端断开后锁屏" }
         if session.lockOnDisconnect == false && !session.viewOnly && session.otherControllersConnected {
             return "其他控制端正在使用此设备"
@@ -659,7 +673,7 @@ struct RemoteSessionView: View {
                             }
                         }
                 }
-                if !statusMenuVisible, let mouseLayout {
+                if !statusMenuVisible && !editingGameControls, let mouseLayout {
                     VirtualMouseBar(input: mouseInput,
                         shape: mouseInput.showsHardwareCursor ? 1 : session.remoteCursorShape,
                         bitmap: session.remoteCursorBitmap,
@@ -701,7 +715,10 @@ struct RemoteSessionView: View {
                             },
                             toggleMouse: {
                                 mouseInput.releaseAll()
-                                session.editSessionPreferences { $0.virtualMouseVisible.toggle() }
+                                session.editSessionPreferences {
+                                    if gameActive { $0.gameMouseVisible.toggle() }
+                                    else { $0.virtualMouseVisible.toggle() }
+                                }
                                 statusMenuVisible = false
                             },
                             releaseMouse: mouseInput.releaseAll,
@@ -838,21 +855,29 @@ struct RemoteSessionView: View {
         }
     }
 
+    private var fixedMousePointer: Bool { !gameActive && session.preferences.fixedMousePointer }
+    private var mouseBarFollowsPointer: Bool { gameActive || session.preferences.mouseBarFollowsPointer }
+
     private func dragMouseGrip(by delta: CGSize) {
-        guard !session.preferences.fixedMousePointer, let center = virtualMouseLayout(keyboardLift: keyboardLift)?.center else { return }
+        if mouseBarFollowsPointer {
+            mouseInput.moveVirtualPointer(by: delta)
+            return
+        }
+        guard !fixedMousePointer, let center = virtualMouseLayout(keyboardLift: keyboardLift)?.center else { return }
         draggedMouseBarCenter = CGPoint(x: center.x + delta.width, y: center.y + delta.height)
     }
 
     private func finishMouseGripDrag(completed: Bool) {
         guard draggedMouseBarCenter != nil else { return }
         defer { draggedMouseBarCenter = nil }
-        guard completed, !session.preferences.fixedMousePointer,
+        guard completed, !fixedMousePointer, !mouseBarFollowsPointer,
               let center = virtualMouseLayout(keyboardLift: keyboardLift)?.center else { return }
         session.editSessionPreferences { $0.manualMouseBarCenter = center }
     }
 
     private func virtualMouseLayout(keyboardLift: CGFloat) -> VirtualMouseLayout? {
-        guard !session.viewOnly, !gameActive, session.preferences.virtualMouseVisible, session.hasVideoFrame,
+        let visible = gameActive ? session.preferences.gameMouseVisible : session.preferences.virtualMouseVisible
+        guard !session.viewOnly, visible, session.hasVideoFrame,
               !controlsFrame.isEmpty, let rect = viewportVideoRect
         else { return nil }
         // Controls respect the safe area. The video can extend under the system bars.
@@ -865,19 +890,20 @@ struct RemoteSessionView: View {
             let center = keyboardCenter(in: controlsFrame.size, panelSize: size)
             keyboard = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
                               width: size.width, height: size.height)
-        } else if keyboardInputVisible && session.preferences.fixedMousePointer {
+        } else if keyboardInputVisible && (fixedMousePointer || mouseBarFollowsPointer) {
             keyboard = keyboardGeometry.coveredFrames.reduce(CGRect.null) { $0.union($1) }
                 .offsetBy(dx: surface.minX, dy: surface.minY)
         }
-        let targetBounds = session.nativeTouchEnabled && !session.preferences.fixedMousePointer
+        let targetBounds = session.nativeTouchEnabled && !fixedMousePointer && !mouseBarFollowsPointer
             ? RemoteVideoGeometry.visiblePointerBounds(video: displayedVideo,
                                                        surfaceSize: surfaceFrame.size)
             : RemoteMouseInput.desktopBounds
         return VirtualMouseLayout(video: video, surface: surface, controls: controlsFrame.size, keyboard: keyboard,
-                                  target: session.preferences.fixedMousePointer ? nil : mouseInput.virtualPointer,
+                                  target: fixedMousePointer ? nil : mouseInput.virtualPointer,
                                   fixedPicture: session.nativeTouchEnabled || !RemoteVideoGeometry.canPanForPointer(
                                       scale: viewport.scale, fixedPicture: session.preferences.fixedPicture),
-                                  fixedPointer: session.preferences.fixedMousePointer,
+                                  fixedPointer: fixedMousePointer,
+                                  followsPointer: mouseBarFollowsPointer,
                                   manualCenter: draggedMouseBarCenter ?? session.preferences.manualMouseBarCenter,
                                   targetBounds: targetBounds)
     }
@@ -1451,7 +1477,8 @@ private struct RemoteComputerKeyboard: View {
             }
         case let .stroke(keyCode):
             inputContext.remoteFocusWillChange()
-            if session.supportsTextInput && !session.preferences.gameMode && activeModifiers.isSubset(of: [0x10]),
+            if session.supportsTextInput && !session.prefersImeKeys && !session.preferences.gameMode,
+               activeModifiers.isSubset(of: [0x10]),
                inputContext.physicalKeyboard?.shortcutHeld != true,
                let text = key.character(shift: activeModifiers.contains(0x10)) {
                 _ = session.sendSystemTextEdit(deleting: 0, inserting: text)
@@ -1568,8 +1595,8 @@ private struct CrossDeskStatusOrb: View {
             Circle()
                 .fill(MobileTheme.surface.opacity(0.96))
 
-            if let icon = Self.appIcon {
-                Image(uiImage: icon)
+            if let icon = Self.appIcon?.cgImage {
+                Image(decorative: icon, scale: 1)
                     .resizable()
                     .scaledToFill()
                     .clipShape(Circle())
@@ -1682,6 +1709,16 @@ private struct FloatingSessionMenu: View {
     let columnCount: Int
     private var columns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 7), count: columnCount)
+    }
+    private var invertWheelButton: some View {
+        FloatingControlButton(title: NSLocalizedString("翻转滚轮方向", comment: ""),
+                              icon: HStack(spacing: 1) {
+                                  Image(systemName: "computermouse")
+                                  Image(systemName: "arrow.up.and.down").imageScale(.small)
+                              },
+                              selected: session.preferences.invertWheel) {
+            session.editSessionPreferences { $0.invertWheel.toggle() }
+        }
     }
 
     init(session: RemoteSessionModel,
@@ -1841,6 +1878,12 @@ private struct FloatingSessionMenu: View {
             TransferList(transfers: session.transfers, canSend: session.isConnected && !session.viewOnly)
         } else if page == .clipboard {
             VStack(alignment: .leading, spacing: 8) {
+                Toggle(NSLocalizedString("双向自动同步文本剪贴板", comment: ""),
+                       isOn: Binding(get: { session.clipboardSyncEnabled }, set: session.setClipboardSync))
+                    .font(.subheadline)
+                Text(NSLocalizedString("仅本次会话。返回前台时会发送新复制的文本。远端复制的文本会覆盖本机剪贴板。", comment: ""))
+                    .font(.caption).foregroundStyle(MobileTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 TextField(NSLocalizedString("要发送到远端的文本", comment: ""), text: $clipboardDraft, axis: .vertical)
                     .lineLimit(2...4).textFieldStyle(.roundedBorder)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
@@ -1877,21 +1920,31 @@ private struct FloatingSessionMenu: View {
                     if !session.viewOnly && !gameActive {
                         FloatingControlButton(title: NSLocalizedString("键盘", comment: ""), symbol: "keyboard",
                                               action: showKeyboard)
-                        FloatingControlButton(title: session.preferences.virtualMouseVisible ? NSLocalizedString("收起鼠标", comment: "") : NSLocalizedString("虚拟鼠标", comment: ""),
-                                              symbol: "computermouse", action: toggleMouse)
+                    }
+                    if !session.viewOnly {
+                        let visible = gameActive ? session.preferences.gameMouseVisible : session.preferences.virtualMouseVisible
+                        FloatingControlButton(title: visible ? NSLocalizedString("收起鼠标", comment: "") : NSLocalizedString("虚拟鼠标", comment: ""),
+                                              symbol: "computermouse", selected: gameActive && visible, action: toggleMouse)
+                    }
+                    if !session.viewOnly && !gameActive {
+                        // Keep both pointer modes on the same row in either grid.
+                        let wheelFirst = columnCount == (session.isConnected ? 4 : 3)
+                        if wheelFirst { invertWheelButton }
                         FloatingControlButton(title: NSLocalizedString("固定指针", comment: ""),
                                               icon: FixedPointerIcon(locked: session.preferences.fixedMousePointer),
                                               selected: session.preferences.fixedMousePointer) {
                             session.editSessionPreferences { $0.fixedMousePointer.toggle() }
                         }
-                        FloatingControlButton(title: NSLocalizedString("翻转滚轮方向", comment: ""),
+                        FloatingControlButton(title: NSLocalizedString("跟随指针", comment: ""),
                                               icon: HStack(spacing: 1) {
-                                                  Image(systemName: "computermouse")
-                                                  Image(systemName: "arrow.up.and.down").imageScale(.small)
+                                                  Image(systemName: "cursorarrow")
+                                                  Image(systemName: "computermouse").imageScale(.small)
                                               },
-                                              selected: session.preferences.invertWheel) {
-                            session.editSessionPreferences { $0.invertWheel.toggle() }
+                                              selected: session.preferences.mouseBarFollowsPointer) {
+                            releaseMouse()
+                            session.editSessionPreferences { $0.mouseBarFollowsPointer.toggle() }
                         }
+                        if !wheelFirst { invertWheelButton }
                         if session.canSwapCtrlAndCommand {
                             FloatingControlButton(title: NSLocalizedString("互换 Ctrl 与 Cmd", comment: ""),
                                                   symbol: "command",
@@ -1964,6 +2017,7 @@ private struct FloatingSessionMenu: View {
                     }
                     if !session.viewOnly {
                         FloatingControlButton(title: NSLocalizedString("剪贴板", comment: ""), symbol: "doc.on.clipboard",
+                                              selected: session.clipboardSyncEnabled,
                                               action: { page = .clipboard })
                     }
                     if !session.viewOnly {
@@ -2753,10 +2807,15 @@ private struct RemoteCursorOverlay: View {
 
 extension RemoteCursorBitmap: View {
     var body: some View {
-        Image(uiImage: image).renderingMode(.original).interpolation(.high)
-            .resizable()
-            .frame(width: image.size.width, height: image.size.height)
-            .accessibilityHidden(true)
+        // Keep the cursor's fractional display scale in the layout. Passing
+        // the UIImage to SwiftUI also registers that scale with UIImageAsset.
+        if let pixels = image.cgImage {
+            Image(decorative: pixels, scale: 1)
+                .interpolation(.high)
+                .resizable()
+                .frame(width: image.size.width, height: image.size.height)
+                .accessibilityHidden(true)
+        }
     }
 }
 

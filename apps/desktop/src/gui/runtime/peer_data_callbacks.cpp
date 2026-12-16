@@ -26,7 +26,6 @@
 #include "platform.h"
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
-#include "runtime/privacy_session_policy.h"
 #include "screen_capturer.h"
 #include "web_clipboard_protocol.h"
 #ifdef __OHOS__
@@ -325,18 +324,14 @@ void PeerEventHandler::OnReceiveDataBuffer(
         !runtime->IsAuthorizedController(remote_id) ||
         !runtime->devices_.SupportsDisplayWindows()) return;
     std::unique_lock lock(runtime->connection_status_mutex_);
-    if (!runtime->controller_connection_epochs_.contains(remote_id)) return;
-    if (remote_action.window_displays.empty()) {
-      runtime->controller_display_windows_.erase(remote_id);
-    } else {
+    auto it = runtime->controller_displays_.find(remote_id);
+    if (it == runtime->controller_displays_.end()) return;
+    it->second.windows = std::move(remote_action.window_displays);
 #ifdef _WIN32
-      const bool separate_cursor = !PrivacySessionPolicy::IsWebController(remote_id);
+    it->second.separate_window_cursor = it->second.separate_main_cursor;
 #else
-      const bool separate_cursor = remote_action.separate_display_cursor;
+    it->second.separate_window_cursor = remote_action.separate_display_cursor;
 #endif
-      runtime->controller_display_windows_[remote_id] = {
-          std::move(remote_action.window_displays), separate_cursor};
-    }
     return;
   }
   if (remote_action.type == ControlType::microphone_request) {
@@ -622,6 +617,8 @@ void PeerEventHandler::OnReceiveDataBuffer(
           layout_mode = KeyboardLayoutMode::PhysicalWithText;
           if (platform == HostPlatform::Linux) layout_mode = KeyboardLayoutMode::Text;
 #if defined(__linux__) && !defined(__OHOS__)
+          // Sending '?' as text bypasses the Windows IME. Forward Shift+/
+          // so the host can choose between full-width and ASCII punctuation.
           if (platform == HostPlatform::Windows) layout_mode = KeyboardLayoutMode::Ime;
 #endif
         }
@@ -630,10 +627,12 @@ void PeerEventHandler::OnReceiveDataBuffer(
           // Older Macs can advertise text while an IME is already active.
           // Keep ordinary typing keys available to that IME until the host
           // explicitly identifies a plain keyboard layout.
-          if (remote_action.prefers_ime_keys.value_or(remote_action.i.supports_text_input))
+          if (remote_action.prefers_ime_keys.value_or(false))
             layout_mode = KeyboardLayoutMode::Ime;
           else if (remote_action.i.supports_text_input)
-            layout_mode = KeyboardLayoutMode::Text;
+            layout_mode = remote_action.prefers_ime_keys.has_value()
+                              ? KeyboardLayoutMode::Text
+                              : KeyboardLayoutMode::ImeFallback;
         }
 #endif
         props->supports_text_input_ = remote_action.i.supports_text_input;
@@ -706,6 +705,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
                             remote_action.i.left[i], remote_action.i.top[i],
                             remote_action.i.right[i], remote_action.i.bottom[i]));
           }
+          props->display_windows_.SetDisplayCount(props->display_info_list_.size());
         }
         props->recent_connection_dirty_ = true;
       }
@@ -818,7 +818,14 @@ InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
     return InputOutcome::ignored;
   }
 
-  const int display = selected_display_.load();
+  int display = remote_action.mouse_display;
+  if (remote_action.type == ControlType::touch_frame ||
+      (remote_action.type == ControlType::mouse && display < 0)) {
+    std::shared_lock lock(connection_status_mutex_);
+    const auto it = controller_displays_.find(remote_id);
+    if (it == controller_displays_.end()) return InputOutcome::ignored;
+    display = it->second.main_slot;
+  }
   if (remote_action.type == ControlType::touch_frame)
     return devices_.ApplyTouch(remote_id, remote_action, display);
   if (is_server_mode_ && remote_action.type == ControlType::mouse) {
@@ -834,17 +841,16 @@ InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
   if (remote_action.type == ControlType::mouse) {
     return devices_.ApplyRemoteMouse(remote_id, remote_action.m.flag,
         [this, &remote_id, &remote_action, display] {
-          return InjectRemoteMouse(remote_id, remote_action,
-              remote_action.mouse_display >= 0 ? remote_action.mouse_display : display);
+          return InjectRemoteMouse(remote_id, remote_action, display);
         });
   } else if (remote_action.type == ControlType::keyboard) {
     return keyboard_.ApplyRemoteEvent(remote_id, remote_action);
   } else if (remote_action.type == ControlType::keyboard_state) {
     return keyboard_.ApplyRemoteState(remote_id, remote_action);
   } else if (remote_action.type == ControlType::display_id) {
-    const int ret = devices_.SwitchDisplay(remote_action.d);
+    const int ret = devices_.SwitchDisplay(remote_id, remote_action.d);
     if (ret == 0) return InputOutcome::applied;
-    LOG_WARN("Display switch skipped, invalid display_id={}", remote_action.d);
+    LOG_WARN("Display switch failed, display_id={}", remote_action.d);
     return InputOutcome::failed;
   }
   return InputOutcome::ignored;

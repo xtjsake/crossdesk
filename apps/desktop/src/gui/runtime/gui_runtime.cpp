@@ -266,7 +266,10 @@ bool StartSharedHostService(bool offer_repair, std::string& error) {
 }  // namespace
 
 bool GuiRuntime::SetGuiAutostart(bool enabled, std::string& error) {
+  // Saving unrelated preferences does not require reprovisioning an active
+  // host. Enabling IP access separately already prepares the machine profile.
   if (enabled && SupportsServiceAutostart() && config_center_->IsIpDirectEnabled() &&
+      (!shared_identity_ || !ServiceAutostartMatches(true)) &&
       !PrepareUnattendedLan()) {
     error = lan_error_;
     return false;
@@ -427,6 +430,15 @@ void GuiRuntime::HideDeviceIdentity() {
 #endif
 }
 
+bool GuiRuntime::UpdateNetworkTime() {
+  // A local host pipe must remain available even without internet access.
+  // Never send independent UDP queries in IP-only mode or through a proxy policy.
+  const bool enabled = config_center_->IsRoughtimeEnabled() && IdConnectionsAllowed() &&
+                       config_center_->GetProxySettings().mode == ProxyMode::Off;
+  network_time_ = roughtime_.Poll(enabled);
+  return !enabled || network_time_ == NetworkTimeStatus::Ready;
+}
+
 int GuiRuntime::CreateConnectionPeer() {
   if (!managed_host_frontend_ && server_switching_) return 0;
   // A managed GUI uses the service registration for its cloud endpoint.
@@ -435,6 +447,7 @@ int GuiRuntime::CreateConnectionPeer() {
     signal_status_ = MiniRtcSignalFailed;
     return -1;
   }
+  if (!UpdateNetworkTime() && !managed_host_frontend_) return 0;
   // Tick retries after the old peer's leave notification and socket shutdown.
   if (connection_peer_cleanup_.valid()) return 0;
   const auto server = config_center_->ActiveServer();
@@ -596,6 +609,13 @@ int GuiRuntime::CreateConnectionPeer() {
 #endif
   }
   if (peer_) {
+#if CROSSDESK_HAS_DEVICE_CLI
+    // One-shot device management needs signaling only. Never initialize
+    // capture or accept a remote session from a CLI process.
+    if (device_cli_only_) {
+      return MiniRtcInitRegistration(peer_, [](const MiniRtcSessionSignal*, void*) { return -1; });
+    }
+#endif
     LOG_INFO("Create peer instance successful");
     LOG_DEBUG("Local client id: [{}]", client_id_);
 #ifdef _WIN32
@@ -711,10 +731,16 @@ void GuiRuntime::HandleRecentConnections() {
               nullptr, 0, 0, record_id, host_name,
               props->remember_password_ ? props->remote_password_ : "",
               platform, direct ? &target : nullptr, props->history_generation_,
-              props->history_password_revision_, props->used_temporary_password_) == 0)
+              props->history_password_revision_, props->used_temporary_password_,
+              &props->password_save_failed_) == 0)
         reload_recent_connections_ = true;
       else
         LOG_ERROR("Failed to save recent connection");
+      if (props->password_save_failed_ && !props->stream_window_open_ &&
+          !props->password_save_warning_shown_) {
+        password_save_warning_ = true;
+        props->password_save_warning_shown_ = true;
+      }
     }
   }
   if (session_cleanup_tasks_.empty() && reload_recent_connections_ && thumbnail_) {

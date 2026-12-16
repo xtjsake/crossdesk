@@ -25,7 +25,8 @@ struct VirtualMouseLayout {
     let pan: CGSize
 
     init(video: CGRect, surface: CGRect, controls: CGSize, keyboard: CGRect?, target preferred: CGPoint?,
-         fixedPicture: Bool = false, fixedPointer: Bool = false, manualCenter: CGPoint? = nil,
+         fixedPicture: Bool = false, fixedPointer: Bool = false, followsPointer: Bool = false,
+         manualCenter: CGPoint? = nil,
          targetBounds: CGRect = RemoteMouseInput.desktopBounds) {
         self.targetBounds = targetBounds
         self.fixedPointer = fixedPointer
@@ -33,29 +34,26 @@ struct VirtualMouseLayout {
         self.size = size
         let maxX = max(0, controls.width - size.width - 8)
         let maxY = max(0, controls.height - size.height - 8)
-        let x: CGFloat
-        var y: CGFloat
+        func avoidingKeyboard(x: CGFloat, y: CGFloat) -> CGFloat {
+            let headroom = fixedPointer || followsPointer ? VirtualMouseBar.pointerLift + VirtualMouseBar.pinnedHotspotInset : 0
+            let frame = CGRect(x: x, y: y - headroom, width: size.width, height: size.height + headroom)
+            guard let keyboard, keyboard.intersects(frame) else { return y }
+            let above = keyboard.minY - size.height - 6
+            if followsPointer && keyboard.maxY + headroom + 6 > maxY { return min(above, maxY) }
+            return above >= headroom || keyboard.maxY + headroom + 6 > maxY
+                ? min(max(above, min(headroom, maxY)), maxY) : keyboard.maxY + headroom + 6
+        }
         if fixedPointer {
             // Place the controls against the centered, fitted desktop even after a drag or zoom.
             let fitted = RemoteVideoGeometry.aspectFitRect(containerSize: surface.size, videoSize: video.size)?
                 .offsetBy(dx: surface.minX, dy: surface.minY) ?? video
-            let inset = VirtualMouseBar.pinnedCursorExtent
-            x = min(maxX, max(0, fitted.maxX - min(inset, fitted.width / 2) - inset))
+            let inset = VirtualMouseBar.pinnedHotspotInset
+            let x = min(maxX, max(0, fitted.maxX - min(inset, fitted.width / 2) - inset))
             let tipY = fitted.maxY - min(VirtualMouseBar.pointerLift, fitted.height / 2)
-            y = max(0, min(maxY, controls.height * 0.8 - size.height, tipY + VirtualMouseBar.pointerLift))
-        } else {
-            x = min(max(manualCenter.map { $0.x - size.width / 2 } ?? maxX, 0), maxX)
-            y = min(max(manualCenter.map { $0.y - size.height / 2 } ?? maxY, 0), maxY)
-        }
-        let headroom = fixedPointer ? VirtualMouseBar.pointerLift + VirtualMouseBar.pinnedCursorExtent : 0
-        if let keyboard, keyboard.intersects(CGRect(x: x, y: y - headroom, width: size.width, height: size.height + headroom)) {
-            let above = keyboard.minY - size.height - 6
-            y = above >= headroom || keyboard.maxY + headroom + 6 > maxY
-                ? min(max(above, min(headroom, maxY)), maxY) : keyboard.maxY + headroom + 6
-        }
-        center = CGPoint(x: x + size.width / 2, y: y + size.height / 2)
-        let tip = CGPoint(x: x + VirtualMouseBar.pinnedCursorExtent, y: max(0, y - VirtualMouseBar.pointerLift))
-        if fixedPointer {
+            let proposed = max(0, min(maxY, controls.height * 0.8 - size.height, tipY + VirtualMouseBar.pointerLift))
+            let y = avoidingKeyboard(x: x, y: proposed)
+            center = CGPoint(x: x + size.width / 2, y: y + size.height / 2)
+            let tip = CGPoint(x: x + inset, y: max(0, y - VirtualMouseBar.pointerLift))
             fixedHotspotOnSurface = CGPoint(x: tip.x - surface.minX, y: tip.y - surface.minY)
             arrowOffset = CGSize(width: tip.x - x, height: tip.y - y)
             target = CGPoint(x: (tip.x - video.minX) / video.width,
@@ -68,22 +66,34 @@ struct VirtualMouseLayout {
         target = (preferred ?? CGPoint(x: (initial.x - video.minX) / video.width,
                                        y: (initial.y - video.minY) / video.height)).clamped(to: targetBounds)
         let projected = CGPoint(x: video.minX + target.x * video.width, y: video.minY + target.y * video.height)
-        if fixedPicture {
-            pan = .zero
-        } else {
-            let tipX = min(max(projected.x, 0), max(0, controls.width - 1))
-            let tipY = min(max(projected.y, 0), max(0, controls.height - 1))
-            pan = RemoteVideoGeometry.boundedPointerPan(CGSize(width: tipX - projected.x, height: tipY - projected.y),
-                                                        video: video, surface: surface)
+        if followsPointer {
+            let inset = VirtualMouseBar.pinnedHotspotInset
+            let lift = VirtualMouseBar.pointerLift
+            let x = min(max(projected.x - inset, 0), maxX)
+            let proposed = min(max(projected.y + lift, lift + inset), maxY)
+            let y = max(lift + 1, avoidingKeyboard(x: x, y: proposed))
+            center = CGPoint(x: x + size.width / 2, y: y + size.height / 2)
+            arrowOffset = CGSize(width: inset, height: -lift)
+            // Project the same remote pixel under the tip, even at fit scale.
+            pan = CGSize(width: x + inset - projected.x, height: y - lift - projected.y)
+            return
         }
-        arrowOffset = CGSize(width: projected.x + pan.width - x, height: projected.y + pan.height - y)
+        let tipX = min(max(projected.x, 0), max(0, controls.width - 1))
+        let tipY = min(max(projected.y, 0), max(0, controls.height - 1))
+        pan = fixedPicture ? .zero : RemoteVideoGeometry.boundedPointerPan(
+            CGSize(width: tipX - projected.x, height: tipY - projected.y), video: video, surface: surface)
+        let pointer = CGPoint(x: projected.x + pan.width, y: projected.y + pan.height)
+        let x = min(max(manualCenter.map { $0.x - size.width / 2 } ?? maxX, 0), maxX)
+        let proposed = manualCenter.map { $0.y - size.height / 2 } ?? maxY
+        let y = avoidingKeyboard(x: x, y: min(max(proposed, 0), maxY))
+        center = CGPoint(x: x + size.width / 2, y: y + size.height / 2)
+        arrowOffset = CGSize(width: pointer.x - x, height: pointer.y - y)
     }
 }
 
 struct VirtualMouseBar: View {
     static let pointerLift: CGFloat = 24
-    // Leave room on either side of the fixed hotspot, including for custom cursors.
-    static let pinnedCursorExtent: CGFloat = 16
+    static let pinnedHotspotInset: CGFloat = 16
     let input: RemoteMouseInput
     let shape: Int
     let bitmap: RemoteCursorBitmap?
@@ -97,11 +107,9 @@ struct VirtualMouseBar: View {
             .reportPrivacyControlFrame()
             .overlay(alignment: .topLeading) {
                 if shape != 1, let bitmap {
-                    let scale = layout.fixedPointer ? min(1, Self.pinnedCursorExtent / max(1, bitmap.image.size.width, bitmap.image.size.height)) : 1
                     bitmap
-                        .scaleEffect(scale, anchor: .topLeading)
-                        .offset(x: layout.arrowOffset.width - bitmap.hotspot.x * scale,
-                                y: layout.arrowOffset.height - bitmap.hotspot.y * scale)
+                        .offset(x: layout.arrowOffset.width - bitmap.hotspot.x,
+                                y: layout.arrowOffset.height - bitmap.hotspot.y)
                         .allowsHitTesting(false)
                 } else if shape != 1 {
                     let halfSide = RemoteCursorGlyph.side / 2
@@ -151,7 +159,7 @@ private final class VirtualMouseBarView: UIView {
     init(input: RemoteMouseInput) {
         self.input = input
         keys = [VirtualMouseKey(kind: .left, input: input),
-                VirtualMouseKey(kind: .wheel, input: input),
+                VirtualMouseKey(kind: .middle, input: input),
                 VirtualMouseKey(kind: .right, input: input)]
         super.init(frame: .zero)
         isOpaque = false
@@ -187,13 +195,14 @@ private final class VirtualMouseBarView: UIView {
 
     override func draw(_ rect: CGRect) {
         let opacity = grip.isTracking ? MousePalette.activeOpacity : MousePalette.fillOpacity
-        // Draw into one transparent backing store so each key replaces the panel fill.
-        let panel = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 17.75)
-        MobileTheme.document.setFill()
-        panel.fill(with: .copy, alpha: opacity)
-        MousePalette.border.setStroke()
-        panel.lineWidth = 0.5
-        panel.stroke(with: .copy, alpha: opacity)
+        if !grip.isHidden {
+            let panel = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 17.75)
+            MobileTheme.document.setFill()
+            panel.fill(with: .copy, alpha: opacity)
+            MousePalette.border.setStroke()
+            panel.lineWidth = 0.5
+            panel.stroke(with: .copy, alpha: opacity)
+        }
         for key in keys { key.drawFace(in: key.frame, panelOpacity: opacity) }
     }
 }
@@ -238,7 +247,8 @@ private final class VirtualMouseGrip: UIView {
 }
 
 private final class VirtualMouseKey: UIView {
-    enum Kind { case left, wheel, right }
+    typealias Kind = RemoteMouseInput.Button
+    private static let wheelStep: CGFloat = 10
     private let kind: Kind
     private let input: RemoteMouseInput
     private let wheelIcon = VirtualMouseWheelView()
@@ -250,7 +260,10 @@ private final class VirtualMouseKey: UIView {
         }
     }
     private var lastPoint = CGPoint.zero
+    private var startX: CGFloat = 0
     private var remainder: CGFloat = 0
+    private var middleHold: DispatchWorkItem?
+    private var draggingMiddle = false
 
     init(kind: Kind, input: RemoteMouseInput) {
         self.kind = kind
@@ -258,10 +271,10 @@ private final class VirtualMouseKey: UIView {
         super.init(frame: .zero)
         isMultipleTouchEnabled = false
         isAccessibilityElement = true
-        accessibilityTraits = kind == .wheel ? [.adjustable] : [.button]
+        accessibilityTraits = kind == .middle ? [.button, .adjustable] : [.button]
         accessibilityLabel = kind == .left ? NSLocalizedString("鼠标左键", comment: "") : kind == .right ? NSLocalizedString("鼠标右键", comment: "") : NSLocalizedString("鼠标滚轮", comment: "")
-        accessibilityHint = kind == .wheel ? NSLocalizedString("上下滑动，可滑出按键范围", comment: "") : NSLocalizedString("按住并拖动，可滑出按键范围，松开结束拖拽", comment: "")
-        wheelIcon.isHidden = kind != .wheel
+        accessibilityHint = kind == .middle ? NSLocalizedString("轻点可单击中键，上下滑动可滚动，长按后可拖动", comment: "") : NSLocalizedString("按住并拖动，可滑出按键范围，松开结束拖拽", comment: "")
+        wheelIcon.isHidden = kind != .middle
         wheelIcon.isUserInteractionEnabled = false
         addSubview(wheelIcon)
     }
@@ -274,17 +287,17 @@ private final class VirtualMouseKey: UIView {
 
     // Only the visible face narrows. All three controls keep a 44 × 44 pt hit area.
     private func faceRect(in rect: CGRect) -> CGRect {
-        kind == .wheel
+        kind == .middle
             ? CGRect(x: rect.midX - 9, y: rect.midY - 15, width: 18, height: 30)
             : rect.insetBy(dx: 1, dy: 2)
     }
 
     func drawFace(in frame: CGRect, panelOpacity: CGFloat) {
-        // At rest the wheel treads sit directly on the panel.
-        if kind == .wheel && !isPressed { return }
         let path = facePath(in: faceRect(in: frame),
                             leftRadius: kind == .left ? 14 : 6, rightRadius: kind == .right ? 14 : 6)
-        (isPressed ? MousePalette.pressed : MousePalette.button).setFill()
+        // Keep the same backing behind the treads even without the surrounding panel.
+        let fill = kind == .middle ? MobileTheme.document : MousePalette.button
+        (isPressed ? MousePalette.pressed : fill).setFill()
         path.fill(with: .copy, alpha: isPressed ? MousePalette.activeOpacity : panelOpacity)
     }
 
@@ -313,58 +326,83 @@ private final class VirtualMouseKey: UIView {
         guard trackedTouch == nil, let touch = touches.first else { return }
         trackedTouch = touch
         lastPoint = touch.location(in: window)
-        remainder = 0
-        if kind != .wheel { input.setVirtualButton(left: kind == .left, down: true) }
+        if kind == .middle {
+            startX = lastPoint.x
+            let hold = DispatchWorkItem { [weak self] in
+                guard let self, self.trackedTouch != nil else { return }
+                self.middleHold = nil
+                self.draggingMiddle = true
+                self.input.setVirtualButton(.middle, down: true)
+            }
+            middleHold = hold
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350), execute: hold)
+        } else {
+            input.setVirtualButton(kind, down: true)
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = trackedTouch, touches.contains(touch) else { return }
-        let point = touch.location(in: window)
-        let delta = CGPoint(x: point.x - lastPoint.x, y: point.y - lastPoint.y)
+        updatePosition(touch.location(in: window))
+    }
+
+    private func updatePosition(_ point: CGPoint) {
+        guard point != lastPoint else { return }
+        let delta = CGSize(width: point.x - lastPoint.x, height: point.y - lastPoint.y)
         lastPoint = point
-        if kind != .wheel {
-            input.moveVirtualPointer(by: CGSize(width: delta.x, height: delta.y))
+        if kind != .middle || draggingMiddle {
+            input.moveVirtualPointer(by: delta)
             return
         }
-        wheelIcon.advance(by: delta.y)
-        remainder += delta.y
-        let ticks = Int(remainder / 10)
-        if ticks != 0 {
-            // UIKit keeps delivering this touch outside the 44 pt key. Finger
-            // down maps to negative wheel units (scroll down) on the desktop.
-            for _ in 0..<min(abs(ticks), 32) { input.scroll(ticks > 0 ? -1 : 1) }
-            remainder -= CGFloat(ticks) * 10
+        wheelIcon.advance(by: delta.height)
+        remainder += delta.height
+        if abs(point.x - startX) >= Self.wheelStep || abs(remainder) >= Self.wheelStep {
+            // A swipe stays a swipe even if it returns to the starting point.
+            cancelMiddleHold()
         }
+        let ticks = Int(remainder / Self.wheelStep)
+        if ticks != 0 {
+            // Finger down maps to negative wheel units on the desktop.
+            for _ in 0..<min(abs(ticks), 32) { input.scroll(ticks > 0 ? -1 : 1) }
+            remainder -= CGFloat(ticks) * Self.wheelStep
+        }
+    }
+
+    private func cancelMiddleHold() {
+        middleHold?.cancel()
+        middleHold = nil
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = trackedTouch, touches.contains(touch) else { return }
+        if kind == .middle {
+            updatePosition(touch.location(in: window))
+            if middleHold != nil { input.setVirtualButton(.middle, down: true) }
+        }
         cancelTracking()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancelTracking() }
 
     func cancelTracking() {
-        if trackedTouch != nil, kind != .wheel {
-            input.setVirtualButton(left: kind == .left, down: false)
-        }
+        cancelMiddleHold()
+        if trackedTouch != nil { input.setVirtualButton(kind, down: false) }
         trackedTouch = nil
+        draggingMiddle = false
         remainder = 0
     }
 
     override func accessibilityActivate() -> Bool {
-        if kind == .wheel { accessibilityIncrement() }
-        else {
-            input.setVirtualButton(left: kind == .left, down: true)
-            input.setVirtualButton(left: kind == .left, down: false)
-        }
+        guard !isPressed else { return false }
+        input.setVirtualButton(kind, down: true)
+        input.setVirtualButton(kind, down: false)
         return true
     }
     override func accessibilityIncrement() {
-        if kind == .wheel { wheelIcon.advance(by: 10); input.scroll(-1) }
+        if kind == .middle { wheelIcon.advance(by: Self.wheelStep); input.scroll(-1) }
     }
     override func accessibilityDecrement() {
-        if kind == .wheel { wheelIcon.advance(by: -10); input.scroll(1) }
+        if kind == .middle { wheelIcon.advance(by: -Self.wheelStep); input.scroll(1) }
     }
 }
 

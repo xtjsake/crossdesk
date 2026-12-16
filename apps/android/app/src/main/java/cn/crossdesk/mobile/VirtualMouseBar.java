@@ -9,6 +9,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -20,9 +21,14 @@ import android.widget.TextView;
 @SuppressLint("ViewConstructor")
 final class VirtualMouseBar extends LinearLayout {
     static final int WIDTH_DP = 140, HEIGHT_DP = 68, PINNED_HEIGHT_DP = 48;
-    static final int PINNED_CURSOR_EXTENT_DP = 16;
+    static final int PINNED_HOTSPOT_INSET_DP = 16;
     private static final int FILL_ALPHA = Math.round(255 * .55f);
     private static final int ACTIVE_ALPHA = Math.round(255 * .85f);
+    private static final int MIDDLE_HOLD_MS = 350;
+    private static final int WHEEL_STEP_DP = 10;
+    private static final int[] BUTTONS = {
+        MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_TERTIARY, MotionEvent.BUTTON_SECONDARY
+    };
     final FrameLayout dragHandle;
     final int pointerLift;
     private final RemoteMouseInput input;
@@ -33,6 +39,10 @@ final class VirtualMouseBar extends LinearLayout {
     private final Path[] faces = {new Path(), new Path(), new Path()};
     private int gripPointer = MotionEvent.INVALID_POINTER_ID;
     private int generation;
+    private enum WheelMode { IDLE, PENDING, SCROLL, DRAG }
+    private WheelMode wheelMode = WheelMode.IDLE;
+    private float wheelStartX, wheelRemainder;
+    private final Runnable middleHold = this::beginMiddleDrag;
 
     VirtualMouseBar(MobileUi ui, RemoteMouseInput input) {
         super(ui.context); this.ui = ui; this.input = input;
@@ -68,7 +78,7 @@ final class VirtualMouseBar extends LinearLayout {
         row.setMotionEventSplittingEnabled(true);
         addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, ui.dp(PINNED_HEIGHT_DP)));
         keys[0] = key(L10n.tr("鼠标左键，按住并拖动，松开结束拖拽"), 0);
-        keys[1] = key(L10n.tr("鼠标滚轮，上下滑动，可滑出按键范围"), 1);
+        keys[1] = key(L10n.tr("鼠标滚轮") + " " + L10n.tr("轻点可单击中键，上下滑动可滚动，长按后可拖动"), 1);
         keys[2] = key(L10n.tr("鼠标右键，按住并拖动，松开结束拖拽"), 2);
         for (TextView key : keys) row.addView(key, new LayoutParams(0, ui.dp(44), 1));
         input.didCancel = this::resetTouches;
@@ -97,21 +107,23 @@ final class VirtualMouseBar extends LinearLayout {
         int panelAlpha = gripPointer == MotionEvent.INVALID_POINTER_ID ? FILL_ALPHA : ACTIVE_ALPHA;
         // Isolate SRC so each face replaces the panel fill without erasing the video.
         int layer = canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(ui.surface);
-        paint.setAlpha(panelAlpha);
-        canvas.drawRoundRect(0, 0, getWidth(), getHeight(), ui.dp(18), ui.dp(18), paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(ui.dp(.5f));
-        paint.setColor(ui.dark ? ui.line : 0xFFD4DAE2);
-        paint.setAlpha(panelAlpha);
-        float inset = paint.getStrokeWidth() / 2f, radius = ui.dp(18) - inset;
-        canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, paint);
+        if (dragHandle.getVisibility() == VISIBLE) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(ui.surface);
+            paint.setAlpha(panelAlpha);
+            canvas.drawRoundRect(0, 0, getWidth(), getHeight(), ui.dp(18), ui.dp(18), paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(ui.dp(.5f));
+            paint.setColor(ui.dark ? ui.line : 0xFFD4DAE2);
+            paint.setAlpha(panelAlpha);
+            float inset = paint.getStrokeWidth() / 2f, radius = ui.dp(18) - inset;
+            canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, paint);
+        }
         paint.setStyle(Paint.Style.FILL);
         for (int i = 0; i < keys.length; i++) {
             boolean pressed = keys[i].isPressed();
-            if (i == 1 && !pressed) continue;
-            paint.setColor(pressed ? ui.primaryFill : ui.dark ? 0xFF727272 : 0xFFC2C2C2);
+            int fill = i == 1 ? ui.surface : ui.dark ? 0xFF727272 : 0xFFC2C2C2;
+            paint.setColor(pressed ? ui.primaryFill : fill);
             paint.setAlpha(pressed ? ACTIVE_ALPHA : panelAlpha);
             canvas.drawPath(faces[i], paint);
         }
@@ -129,16 +141,51 @@ final class VirtualMouseBar extends LinearLayout {
         }
     }
 
+    private void startWheel(float x) {
+        wheelStartX = x;
+        wheelRemainder = 0;
+        wheelMode = WheelMode.PENDING;
+        postDelayed(middleHold, MIDDLE_HOLD_MS);
+    }
+
+    private void beginMiddleDrag() {
+        if (wheelMode != WheelMode.PENDING) return;
+        wheelMode = WheelMode.DRAG;
+        input.virtualButton(MotionEvent.BUTTON_TERTIARY, true);
+    }
+
+    private void moveWheel(float x, float dy) {
+        ((WheelKey)keys[1]).advance(dy);
+        wheelRemainder += dy;
+        float step = ui.dp(WHEEL_STEP_DP);
+        // A swipe stays a swipe even if the finger returns to the starting point.
+        if (wheelMode == WheelMode.PENDING && (Math.abs(wheelRemainder) >= step || Math.abs(x - wheelStartX) >= step)) {
+            removeCallbacks(middleHold);
+            wheelMode = WheelMode.SCROLL;
+        }
+        int ticks = (int)(wheelRemainder / step);
+        // Positive protocol wheel values scroll up; finger-down scrolls down.
+        for (int i = 0; i < Math.min(Math.abs(ticks), 32); i++) input.scroll(ticks > 0 ? -1 : 1);
+        wheelRemainder -= ticks * step;
+    }
+
+    private void resetWheel() {
+        removeCallbacks(middleHold);
+        wheelMode = WheelMode.IDLE;
+    }
+
     @SuppressLint("ClickableViewAccessibility") // Touch sends real down/up; performClick serves accessibility only.
     private TextView key(String description, int index) {
+        int bit = BUTTONS[index];
         TextView key = index == 1 ? new WheelKey(ui) : new TextView(ui.context);
         key.setGravity(android.view.Gravity.CENTER);
         key.setContentDescription(description);
         key.setClickable(true); key.setFocusable(true);
         key.setTextColor(ink);
         key.setOnClickListener(v -> {
-            if (index == 1) { ((WheelKey)key).advance(ui.dp(10)); input.scroll(-1); }
-            else { input.virtualButton(index == 0, true); input.virtualButton(index == 0, false); }
+            if (key.isPressed()) return;
+            input.virtualButton(bit, true);
+            input.virtualButton(bit, false);
         });
         if (index == 1) {
             key.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -151,7 +198,7 @@ final class VirtualMouseBar extends LinearLayout {
                 @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
                     if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
                         int direction = action == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? -1 : 1;
-                        ((WheelKey)key).advance(-direction * ui.dp(10));
+                        ((WheelKey)key).advance(-direction * ui.dp(WHEEL_STEP_DP));
                         input.scroll(direction); return true;
                     }
                     return super.performAccessibilityAction(host, action, args);
@@ -160,18 +207,23 @@ final class VirtualMouseBar extends LinearLayout {
         }
         key.setOnTouchListener(new View.OnTouchListener() {
             int pointer = -1, startedGeneration;
-            float lastX, lastY, remainder;
+            float lastX, lastY;
             @Override public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
                     pointer = event.getPointerId(0); startedGeneration = generation;
-                    lastX = event.getRawX(); lastY = event.getRawY(); remainder = 0;
+                    lastX = event.getRawX(); lastY = event.getRawY();
                     highlight(key, true);
-                    if (index != 1) input.virtualButton(index == 0, true);
+                    if (index == 1) startWheel(lastX);
+                    else input.virtualButton(bit, true);
                     return true;
                 }
                 if (startedGeneration != generation || pointer == -1) return true;
-                if (action == MotionEvent.ACTION_MOVE) {
+                boolean up = action == MotionEvent.ACTION_UP ||
+                        (action == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.getActionIndex()) == pointer);
+                boolean cancelled = action == MotionEvent.ACTION_CANCEL ||
+                        (up && Build.VERSION.SDK_INT >= 33 && (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0);
+                if (action == MotionEvent.ACTION_MOVE || (up && !cancelled && index == 1)) {
                     int p = event.findPointerIndex(pointer);
                     if (p < 0) return true;
                     // Use screen coordinates even if another finger moves the bar.
@@ -179,19 +231,16 @@ final class VirtualMouseBar extends LinearLayout {
                     float y = event.getRawY() + (event.getY(p) - event.getY());
                     float dx = x - lastX, dy = y - lastY;
                     lastX = x; lastY = y;
-                    if (index != 1) { input.drag(dx, dy); return true; }
-                    ((WheelKey)key).advance(dy);
-                    remainder += dy;
-                    float step = ui.dp(10);
-                    int ticks = (int)(remainder / step);
-                    // Positive protocol wheel values scroll up; finger-down scrolls down.
-                    for (int i = 0; i < Math.min(Math.abs(ticks), 32); i++) input.scroll(ticks > 0 ? -1 : 1);
-                    remainder -= ticks * step;
+                    if (index == 1 && wheelMode != WheelMode.DRAG) moveWheel(x, dy);
+                    else if (dx != 0 || dy != 0) input.drag(dx, dy);
                 }
-                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
-                    (action == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.getActionIndex()) == pointer)) {
-                    if (index != 1) input.virtualButton(index == 0, false);
-                    pointer = -1; remainder = 0; highlight(key, false);
+                if (up || cancelled) {
+                    if (index == 1) {
+                        if (!cancelled && wheelMode == WheelMode.PENDING) input.virtualButton(bit, true);
+                        resetWheel();
+                    }
+                    input.virtualButton(bit, false);
+                    pointer = -1; highlight(key, false);
                 }
                 return true;
             }
@@ -208,6 +257,7 @@ final class VirtualMouseBar extends LinearLayout {
     }
     private void resetTouches() {
         generation++;
+        resetWheel();
         gripPointer = MotionEvent.INVALID_POINTER_ID;
         for (TextView key : keys) if (key != null) highlight(key, false);
     }

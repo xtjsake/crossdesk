@@ -37,7 +37,7 @@ export global StreamStrings {
     in-out property <string> settings: "Settings";
     in-out property <string> game-mode: "Game mode";
     in-out property <string> exit-game-mode: "Exit game mode";
-    in-out property <string> game-mode-exit-hint: "Press Esc to exit game mode";
+    in-out property <string> game-mode-exit-hint: "Press Ctrl+Alt+Enter to exit game mode";
     in-out property <string> mouse-sensitivity: "Pointer sensitivity";
     in-out property <string> wheel-sensitivity: "Scroll sensitivity";
     in-out property <string> invert-wheel: "Reverse scroll direction";
@@ -81,10 +81,11 @@ export global StreamStrings {
     in-out property <string> exit-fullscreen: "Exit fullscreen";
     in-out property <string> disconnect: "Disconnect";
     in-out property <string> automatic-lock-description: "Locks when all controllers disconnect";
+    in-out property <string> lock-remote: "Lock remote device";
     in-out property <string> lock-and-disconnect: "Lock and disconnect";
     in-out property <string> other-controllers: "Other controllers are using this device";
     in-out property <string> requesting-lock: "Requesting screen lock…";
-    in-out property <string> lock-unconfirmed: "Screen lock unconfirmed. You are still connected.";
+    in-out property <string> lock-unconfirmed: "Screen lock failed. Lock the remote device manually before disconnecting.";
     in-out property <string> confirm-disconnect: "Disconnect this session?";
     in-out property <string> disconnect-description: "The current remote session will end.";
     in-out property <string> cancel: "Cancel";
@@ -427,6 +428,7 @@ component VideoSettingRow inherits StreamSettingRow {
 struct NativeCursorFrame { x: length, y: length, width: length, height: length }
 
 export global WindowsTitlebarTheme {
+    in property <bool> native-buttons;
     in-out property <color> active-background: UiTheme.surface;
     in-out property <color> active-text: UiTheme.primary-text(black);
     in-out property <color> inactive-background: UiTheme.surface;
@@ -454,6 +456,7 @@ component DisplayTabs inherits Rectangle {
     in property <bool> windows-titlebar;
     in property <bool> window-active: true;
     private property <bool> multiple: root.labels.length > 1;
+    private property <bool> single-windows-tab: root.windows-titlebar && !root.multiple;
     private property <bool> high-contrast: root.windows-titlebar && WindowsTitlebarTheme.high-contrast;
     private property <color> caption-text: root.windows-titlebar
         ? WindowsTitlebarTheme.caption-text(root.window-active)
@@ -494,14 +497,18 @@ component DisplayTabs inherits Rectangle {
                 measure := Text {
                     visible: false; text: short-label; font-size: 13px; font-weight: 600;
                 }
-                width: root.multiple ? max(112px, measure.preferred-width + 52px) : label.preferred-width + 20px;
-                border-top-left-radius: root.multiple ? 7px : 8px;
-                border-top-right-radius: root.multiple ? 7px : 8px;
+                width: root.multiple ? max(112px, measure.preferred-width + 52px)
+                    : root.windows-titlebar ? clamp(label.preferred-width + 18px, 56px, 210px)
+                    : label.preferred-width + 20px;
+                border-top-left-radius: root.multiple ? 7px : root.windows-titlebar ? 6px : 8px;
+                border-top-right-radius: self.border-top-left-radius;
                 border-bottom-left-radius: root.multiple ? 7px : 0px;
                 border-bottom-right-radius: root.multiple ? 7px : 0px;
                 background: self.highlighted ? WindowsTitlebarTheme.highlight
+                    : root.single-windows-tab ? UiTheme.pick(#ebebeb, #393b40)
                     : !root.multiple ? root.caption-text.with-alpha(0.08)
                     : self.current ? UiTheme.pick(white, #363b46)
+                    : self.hovered && root.windows-titlebar ? UiTheme.pick(#e0e5ed, #2b2e36)
                     : self.hovered ? root.caption-text.with-alpha(0.08) : transparent;
                 border-width: self.current && (root.multiple || root.high-contrast) ? 1px : 0px;
                 border-color: root.high-contrast ? self.tab-text : UiTheme.pick(#0d183712, #ffffff10);
@@ -520,11 +527,14 @@ component DisplayTabs inherits Rectangle {
                     background: root.caption-text.with-alpha(0.18);
                 }
                 label := Text {
-                    x: root.multiple ? 26px : 10px; width: parent.width - 2 * self.x;
+                    x: root.multiple ? 26px : root.windows-titlebar ? 9px : 10px;
+                    width: parent.width - 2 * self.x;
                     height: parent.height; text: short-label;
+                    overflow: root.single-windows-tab ? elide : clip;
                     horizontal-alignment: center;
                     font-weight: root.multiple && parent.current ? 600 : 400;
-                    vertical-alignment: center; font-size: 13px; color: parent.tab-text;
+                    vertical-alignment: center; font-size: root.single-windows-tab ? 12px : 13px;
+                    color: parent.tab-text;
                 }
                 tab-touch := TouchArea {
                     x: 0px;
@@ -614,6 +624,34 @@ component DisplayTabs inherits Rectangle {
     }
 }
 
+component WindowsCaptionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> window-active;
+    in property <bool> close-button;
+    private property <color> foreground: WindowsTitlebarTheme.high-contrast || !root.window-active
+        ? WindowsTitlebarTheme.caption-text(root.window-active) : UiTheme.pick(black, white);
+    out property <color> glyph-color: touch.has-hover && WindowsTitlebarTheme.high-contrast
+        ? WindowsTitlebarTheme.highlight-text : root.close-button && touch.has-hover ? white : root.foreground;
+    callback clicked();
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    background: !touch.has-hover ? transparent
+        : WindowsTitlebarTheme.high-contrast ? WindowsTitlebarTheme.highlight
+        : root.close-button ? (touch.pressed ? #c84031 : #c42b1c)
+        : root.foreground.with-alpha(touch.pressed ? 0.06 : 0.1);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    // Windows 10 lacks the rounded Segoe Fluent Icons used by Windows 11.
+    Rectangle {
+        width: 10px; height: 10px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        @children
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
 component StreamTitlebar inherits Rectangle {
     x: 0px; y: 0px;
     in property <bool> custom-titlebar;
@@ -637,6 +675,56 @@ component StreamTitlebar inherits Rectangle {
     callback close-stream-window();
     callback activate-display-tab(int, bool);
     callback toggle-fullscreen();
+
+    // Paint the whole caption, leaving only native caption buttons to DWM.
+    if root.windows-titlebar: Rectangle {
+        x: 0px;
+        width: max(0px, parent.width - (WindowsTitlebarTheme.native-buttons ? root.caption-controls-width : 0px));
+        height: parent.height;
+        background: title-tabs.background;
+    }
+    if root.windows-titlebar && !WindowsTitlebarTheme.native-buttons: HorizontalLayout {
+        x: parent.width - self.width;
+        width: root.caption-controls-width;
+        height: parent.height;
+        minimize := WindowsCaptionButton {
+            label: StreamStrings.window-minimize;
+            window-active: root.window-active;
+            clicked => { root.minimize-stream-window(); }
+            Rectangle {
+                width: 10px; height: 1px; border-radius: 0.5px;
+                background: minimize.glyph-color;
+            }
+        }
+        maximize := WindowsCaptionButton {
+            label: root.window-maximized ? StreamStrings.window-restore : StreamStrings.window-maximize;
+            window-active: root.window-active;
+            clicked => { root.toggle-maximize-stream-window(); }
+            if root.window-maximized: Path {
+                width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                commands: "M 2.5 1.5 Q 2.8 0.5 4 0.5 H 8 Q 9.5 0.5 9.5 2 V 6 Q 9.5 7.2 8.5 7.5";
+                stroke: maximize.glyph-color; stroke-width: 1px; stroke-line-cap: round;
+            }
+            Rectangle {
+                x: 0px; y: root.window-maximized ? 2px : 0px;
+                width: root.window-maximized ? 8px : 10px; height: self.width;
+                border-radius: 2px; border-width: 1px; border-color: maximize.glyph-color;
+            }
+        }
+        close := WindowsCaptionButton {
+            label: StreamStrings.window-close;
+            window-active: root.window-active;
+            close-button: true;
+            clicked => { root.close-stream-window(); }
+            Path {
+                width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                commands: "M 0.5 0.5 L 9.5 9.5 M 9.5 0.5 L 0.5 9.5";
+                stroke: close.glyph-color; stroke-width: 1px; stroke-line-cap: round;
+            }
+        }
+    }
 
     if root.custom-titlebar: LinuxTitlebar {
         width: parent.width;
@@ -817,7 +905,7 @@ export component DisplayWindow inherits Window {
     preferred-height: 540px + root.titlebar-height;
     min-width: 240px;
     min-height: 135px + root.titlebar-height;
-    no-frame: root.custom-titlebar || root.windows-titlebar;
+    no-frame: root.custom-titlebar || (root.windows-titlebar && WindowsTitlebarTheme.native-buttons);
     background: root.native-video-enabled || root.custom-titlebar || root.windows-titlebar ? transparent : black;
     Rectangle {
         width: root.width; height: root.height;
@@ -916,7 +1004,7 @@ export component StreamWindow inherits Window {
     preferred-height: 720px + root.titlebar-height;
     min-width: 640px;
     min-height: 360px + root.titlebar-height;
-    no-frame: root.custom-titlebar || root.windows-titlebar;
+    no-frame: root.custom-titlebar || (root.windows-titlebar && WindowsTitlebarTheme.native-buttons);
     background: root.native-video-enabled || root.draws-caption ? transparent : black;
     default-font-size: ImGuiFontStyle.base;
 
@@ -949,6 +1037,8 @@ export component StreamWindow inherits Window {
     in property <bool> has-frame: false;
     in property <string> status-text: "";
     in property <string> receiving-text: "";
+    // A disconnect can arrive while a minimized window still holds its last frame.
+    private property <bool> show-frame: root.has-frame && root.status-text == "";
     in property <string> service-warning: "";
     in property <string> video-warning: "";
     private property <string> drop-error;
@@ -1097,7 +1187,9 @@ export component StreamWindow inherits Window {
         interval: 12s;
         triggered => { self.running = false; }
     }
-    private property <string> warning-text: root.drop-error != "" ? root.drop-error
+    private property <string> warning-text: root.disconnect-lock-pending && !root.disconnect-menu-open
+        ? StreamStrings.requesting-lock
+        : root.drop-error != "" ? root.drop-error
         : root.video-warning != "" ? root.video-warning
         : microphone-hint-timer.running ? root.microphone-tooltip
         : !root.service-warning-expired ? root.service-warning : "";
@@ -1214,6 +1306,8 @@ export component StreamWindow inherits Window {
     callback toggle-stats;
     callback toggle-fullscreen;
     callback disconnect;
+    callback load-disconnect-lock() -> bool;
+    callback save-disconnect-lock(bool);
     callback lock-and-disconnect;
     in property <bool> automatic-disconnect-lock;
     in property <bool> manual-disconnect-lock;
@@ -1223,6 +1317,8 @@ export component StreamWindow inherits Window {
     public function open-disconnect-menu() {
         root.close-control-menus();
         root.control-expanded = true;
+        lock-option.checked = root.disconnect-lock-pending || root.disconnect-lock-failed
+            || (root.manual-disconnect-lock && !root.other-controllers-connected && root.load-disconnect-lock());
         root.disconnect-menu-open = true;
     }
     callback stream-title-drag(int, length, length);
@@ -1307,16 +1403,19 @@ export component StreamWindow inherits Window {
     private property <length> video-menu-x: min(max(4px, control.x + video-button.x), video.width - root.video-menu-width - 4px);
     private property <length> video-menu-y: root.control-panel-y(root.video-menu-height);
     private property <bool> disconnect-menu-open: false;
+    private property <bool> lock-selected: root.manual-disconnect-lock && lock-option.checked;
     changed disconnect-menu-open => {
         if root.disconnect-menu-open || (root.window-active && !root.modal-visible && !root.video-menu-open) {
             input-focus-timer.running = true;
             input-focus-timer.restart();
         }
     }
+    private property <length> disconnect-padding: 16px;
     private property <length> disconnect-menu-width:
-        min(max(296px, disconnect-actions.preferred-width + 28px), video.width - 8px);
+        min(max(disconnect-actions.preferred-width, lock-option.visible ? lock-option.preferred-width : 0px)
+            + 2 * root.disconnect-padding, video.width - 8px);
     private property <length> disconnect-menu-height:
-        disconnect-actions.y + disconnect-actions.height + 12px;
+        disconnect-actions.y + disconnect-actions.height + root.disconnect-padding;
     private property <length> disconnect-menu-x: min(max(4px,
         control.x + close-button.x + close-button.width - root.disconnect-menu-width),
         video.width - root.disconnect-menu-width - 4px);
@@ -1797,7 +1896,7 @@ export component StreamWindow inherits Window {
         video := Rectangle {
             y: 0px;
             height: parent.height - self.y;
-            background: root.native-video-enabled ? transparent : black;
+            background: root.native-video-enabled && root.status-text == "" ? transparent : black;
             clip: true;
 
             frame-image := Image {
@@ -1806,17 +1905,14 @@ export component StreamWindow inherits Window {
                 height: parent.height - self.y;
                 source: root.frame;
                 image-fit: contain;
-                visible: root.has-frame && !root.native-video-enabled;
+                visible: root.show-frame && !root.native-video-enabled;
             }
 
             Text {
-                // A connection state and the frame-waiting state may change in
-                // the same UI tick. Render them through one text item so two
-                // independent labels can never occupy the center together.
-                visible: !root.has-frame && (root.receiving-text != "" || root.status-text != "");
-                text: root.receiving-text != "" ? root.receiving-text : root.status-text;
-                color: root.receiving-text != "" ? #ffffffea : white;
-                font-size: root.receiving-text != "" ? 14px : ImGuiFontStyle.prominent;
+                visible: !root.show-frame && self.text != "";
+                text: root.status-text != "" ? root.status-text : root.receiving-text;
+                color: root.status-text != "" ? white : #ffffffea;
+                font-size: root.status-text != "" ? ImGuiFontStyle.prominent : 14px;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -1920,7 +2016,7 @@ export component StreamWindow inherits Window {
                     return x >= self.frame-x && x < self.frame-x + self.frame-width
                         && y >= self.frame-y && y < self.frame-y + self.frame-height;
                 }
-                out property <bool> over-frame: !root.game-mouse-active && root.has-frame
+                out property <bool> over-frame: !root.game-mouse-active && root.show-frame
                     && !root.modal-visible && !root.control-menu-open && !root.control-drag-pending
                     && (root.sensitivity-capture-active
                         || (pointer.remote-hover-or-grab && root.inside-video-surface(self.local-x, self.local-y)))
@@ -1942,7 +2038,7 @@ export component StreamWindow inherits Window {
 
             if !root.mouse-control-enabled && root.host-cursor.valid
                 && !cursor-bitmap.over-frame && !root.game-mouse-active
-                && root.has-frame && !root.modal-visible: StreamCursorSprite {
+                && root.show-frame && !root.modal-visible: StreamCursorSprite {
                 x: cursor-bitmap.frame-x; y: cursor-bitmap.frame-y;
                 width: cursor-bitmap.frame-width; height: cursor-bitmap.frame-height;
                 bitmap: root.remote-cursor-image; bitmap-scale: root.remote-cursor-bitmap-scale;
@@ -2051,7 +2147,7 @@ export component StreamWindow inherits Window {
                     icon-image: @image-url("icons/gamepad.svg");
                     icon-size: 21px;
                     selected: root.game-mode-enabled;
-                    tooltip: root.game-mode-enabled ? StreamStrings.exit-game-mode + " (Esc)" : StreamStrings.game-mode;
+                    tooltip: root.game-mode-enabled ? StreamStrings.exit-game-mode + " (Ctrl+Alt+Enter)" : StreamStrings.game-mode;
                     accessible-role: button;
                     accessible-label: self.tooltip;
                     accessible-checkable: true;
@@ -2185,10 +2281,12 @@ export component StreamWindow inherits Window {
                     danger: true;
                     selected: root.disconnect-menu-open;
                     clicked => {
-                        let open = !root.disconnect-menu-open;
-                        root.close-control-menus();
-                        if open { root.disconnect-lock-failed = false; }
-                        root.disconnect-menu-open = open;
+                        if root.disconnect-menu-open {
+                            root.close-control-menus();
+                        } else {
+                            root.disconnect-lock-failed = false;
+                            root.open-disconnect-menu();
+                        }
                     }
                 }
 
@@ -2600,49 +2698,77 @@ export component StreamWindow inherits Window {
                         return reject;
                     }
                     TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
-                    disconnect-title := Text {
-                        x: 14px; y: 12px; width: parent.width - 28px;
-                        height: max(20px, self.preferred-height);
-                        text: StreamStrings.confirm-disconnect;
-                        color: UiTheme.text; font-size: 14px; font-weight: 600;
-                        vertical-alignment: center; wrap: word-wrap;
+                    disconnect-header := Rectangle {
+                        x: root.disconnect-padding; y: root.disconnect-padding;
+                        width: parent.width - 2 * root.disconnect-padding;
+                        private property <bool> stacked: lock-option.visible
+                            && disconnect-title.preferred-width + 16px + lock-option.preferred-width > self.width;
+                        height: self.stacked ? lock-option.y + lock-option.height : disconnect-title.height;
+                        disconnect-title := Text {
+                            x: 0px; y: 0px; width: parent.width;
+                            height: max(22px, self.preferred-height);
+                            text: StreamStrings.confirm-disconnect;
+                            color: UiTheme.text; font-size: 15px; font-weight: 600;
+                            vertical-alignment: center; wrap: word-wrap;
+                        }
+                        lock-option := CheckBox {
+                            visible: root.manual-disconnect-lock;
+                            width: min(self.preferred-width, parent.width);
+                            x: parent.stacked ? 0px : parent.width - self.width;
+                            y: parent.stacked ? disconnect-title.height + 8px : (disconnect-title.height - self.height) / 2;
+                            text: StreamStrings.lock-remote;
+                            enabled: !root.disconnect-lock-pending && (!root.other-controllers-connected || self.checked);
+                            toggled => { root.save-disconnect-lock(self.checked); }
+                        }
                     }
                     disconnect-message := Text {
-                        x: disconnect-title.x; y: disconnect-title.y + disconnect-title.height + 4px;
-                        width: disconnect-title.width; height: max(18px, self.preferred-height);
+                        x: disconnect-header.x; width: disconnect-header.width;
+                        y: disconnect-header.y + disconnect-header.height + (self.visible ? 6px : 0px);
+                        height: self.visible ? max(18px, self.preferred-height) : 0px;
+                        visible: self.text != "";
                         text: root.disconnect-lock-pending ? StreamStrings.requesting-lock
                             : root.disconnect-lock-failed ? StreamStrings.lock-unconfirmed
                             : root.automatic-disconnect-lock ? StreamStrings.automatic-lock-description
                             : root.manual-disconnect-lock && root.other-controllers-connected ? StreamStrings.other-controllers
+                            : root.manual-disconnect-lock ? ""
                             : StreamStrings.disconnect-description;
                         color: root.disconnect-lock-failed ? UiTheme.danger-text : UiTheme.secondary-text(#667085);
                         font-size: 12px; wrap: word-wrap;
                     }
                     disconnect-actions := HorizontalLayout {
-                        x: disconnect-title.x; width: disconnect-title.width;
-                        y: disconnect-message.y + disconnect-message.height + 12px;
-                        height: 32px; spacing: 8px;
+                        x: disconnect-header.x; width: disconnect-header.width;
+                        y: disconnect-message.y + disconnect-message.height + 14px;
+                        height: 34px; spacing: 12px;
                         cancel-disconnect := WorkbenchButton {
-                            width: max(root.manual-disconnect-lock ? 64px : 130px, self.content-width);
+                            width: max(128px, self.content-width);
                             height: parent.height;
+                            border-radius: UiRadius.menu;
                             text: StreamStrings.cancel;
                             enabled: !root.disconnect-lock-pending;
                             clicked => { root.close-control-menus(); }
                         }
-                        if root.manual-disconnect-lock: Rectangle { horizontal-stretch: 1; }
                         WorkbenchButton {
-                            width: max(root.manual-disconnect-lock ? 80px : 130px, self.content-width);
+                            // Reserve both labels so toggling the checkbox keeps the menu in place.
+                            width: max(128px, self.content-width, alternate-label.preferred-width + 2 * self.label-padding);
+                            border-radius: UiRadius.menu;
+                            alternate-label := Text {
+                                visible: false;
+                                text: !root.manual-disconnect-lock ? "" : root.lock-selected
+                                    ? StreamStrings.disconnect : StreamStrings.lock-and-disconnect;
+                                font-size: parent.text-size; font-weight: 500;
+                            }
                             height: parent.height;
-                            text: StreamStrings.disconnect; destructive: true;
-                            enabled: !root.disconnect-lock-pending;
-                            clicked => { root.close-control-menus(); root.disconnect(); }
-                        }
-                        if root.manual-disconnect-lock: WorkbenchButton {
-                            width: max(100px, self.content-width); height: parent.height;
-                            icon: FontAwesomeIcons.lock; text: StreamStrings.lock-and-disconnect;
+                            text: root.lock-selected ? StreamStrings.lock-and-disconnect : StreamStrings.disconnect;
                             destructive: true;
-                            enabled: !root.other-controllers-connected && !root.disconnect-lock-pending;
-                            clicked => { root.lock-and-disconnect(); }
+                            enabled: !root.disconnect-lock-pending && !(root.lock-selected && root.other-controllers-connected);
+                            clicked => {
+                                if root.lock-selected {
+                                    root.lock-and-disconnect();
+                                } else {
+                                    root.close-control-menus();
+                                    root.disconnect();
+                                }
+                            }
                         }
                     }
                 }
@@ -2824,7 +2950,7 @@ export component StreamWindow inherits Window {
             if root.warning-text != "" && !root.modal-visible: StreamNotice {
                 x: (parent.width - self.width) / 2;
                 y: 12px;
-                width: min(600px, parent.width - 32px);
+                width: min(root.disconnect-lock-pending ? self.preferred-width : 600px, parent.width - 32px);
                 text: root.warning-text;
                 z: 12;
                 Timer {
