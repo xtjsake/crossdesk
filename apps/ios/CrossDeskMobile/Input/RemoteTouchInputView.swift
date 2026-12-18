@@ -149,6 +149,8 @@ struct RemoteTouchInputView: UIViewRepresentable {
     let hardwareInputEnabled: Bool
     let captureKeyboard: Bool
     let swapCtrlAndCommand: Bool
+    let mappedTypingKeys: Set<Int>
+    let mappedShortcuts: Set<Int>
     let sendKey: (UInt, Bool) -> Void
     let keyboardInputContext: RemoteKeyboardInputContext
     let videoSize: CGSize
@@ -187,7 +189,9 @@ struct RemoteTouchInputView: UIViewRepresentable {
         view.keyboardViewportChanged = keyboardViewportChanged
         view.keyboard.send = sendKey
         view.keyboard.swapCtrlAndCommand = swapCtrlAndCommand
-        keyboardInputContext.physicalKeyboard = view.keyboard
+        view.keyboard.mappedTypingKeys = mappedTypingKeys
+        view.keyboard.mappedShortcuts = mappedShortcuts
+        keyboardInputContext.physicalKeyboard = hardwareInputEnabled ? view.keyboard : nil
         view.configureHardwareInput(enabled: hardwareInputEnabled, captureKeyboard: captureKeyboard)
         view.videoSize = videoSize
         view.viewOnly = viewOnly
@@ -502,16 +506,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate, UIPencilInt
 
     private func unhandledPresses(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
         guard keyboardEnabled, isFirstResponder, window?.isKeyWindow == true else { return presses }
-        var remaining = presses
-        // UIKit can deliver a chord in one set. Send modifiers first on press and last on release.
-        for modifier in [down, !down] {
-            for press in presses {
-                guard let usage = press.key?.keyCode,
-                      (0xE0...0xE7).contains(usage.rawValue) == modifier else { continue }
-                if keyboard.update(usage, down: down) { remaining.remove(press) }
-            }
-        }
-        return remaining
+        return keyboard.unhandledPresses(presses, down: down)
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

@@ -136,7 +136,23 @@ export class MobileKeyboardInput {
     if (down || !Array.from(this.raw.values()).includes(target)) this.physical(target, down);
   }
 
-  preIme(event: KeyEvent, preferImeKeys: boolean): boolean {
+  static swapCtrlCmd(code: number): number {
+    switch (code) {
+      case KeyCode.KEYCODE_CTRL_LEFT: return KeyCode.KEYCODE_META_LEFT;
+      case KeyCode.KEYCODE_CTRL_RIGHT: return KeyCode.KEYCODE_META_RIGHT;
+      case KeyCode.KEYCODE_META_LEFT: return KeyCode.KEYCODE_CTRL_LEFT;
+      case KeyCode.KEYCODE_META_RIGHT: return KeyCode.KEYCODE_CTRL_RIGHT;
+      default: return code;
+    }
+  }
+
+  static modifiers(event: KeyEvent): number {
+    return (event.getModifierKeyState?.(['Ctrl']) ? 1 : 0) | (event.getModifierKeyState?.(['Shift']) ? 2 : 0) |
+      (event.getModifierKeyState?.(['Alt']) ? 4 : 0) | (event.metaKey === 1 ? 8 : 0);
+  }
+
+  preIme(event: KeyEvent, preferImeKeys: boolean, swapCtrlCmd: boolean = false, mapped: number[] = [],
+    shortcuts: number[] = []): boolean {
     if (!this.enabled || event.keyCode === KeyCode.KEYCODE_BACK ||
         (event.type !== KeyType.Down && event.type !== KeyType.Up)) return false;
     const code = event.keyCode;
@@ -150,6 +166,11 @@ export class MobileKeyboardInput {
       if (!down) this.local.delete(code);
       return false;
     }
+    if (!this.preview && mapped.length && (mapped.includes(code) || shortcuts.some((vk: number) => this.raw.has(vk)) ||
+        mapped.includes(code | (MobileKeyboardInput.modifiers(event) << 16)))) {
+      this.forwardKey(code, code, down);
+      return true;
+    }
     const printable = (code >= KeyCode.KEYCODE_0 && code <= KeyCode.KEYCODE_POUND) ||
       (code >= KeyCode.KEYCODE_A && code <= KeyCode.KEYCODE_PERIOD) || code === KeyCode.KEYCODE_SPACE ||
       (code >= KeyCode.KEYCODE_GRAVE && code <= KeyCode.KEYCODE_PLUS) || code === KeyCode.KEYCODE_102ND ||
@@ -161,7 +182,8 @@ export class MobileKeyboardInput {
         (!event.getModifierKeyState?.(['Alt']) || this.raw.has(KeyCode.KEYCODE_ALT_RIGHT))) {
       // Let the remote IME compose hardware input. AltGr and an active local
       // composition still belong to the HarmonyOS input method.
-      if (down && preferImeKeys && !this.systemKeyboardShown && !this.preview && !this.raw.has(KeyCode.KEYCODE_ALT_RIGHT) &&
+      const hardware = event.keySource === KeySource.Keyboard && event.deviceId >= 0;
+      if (down && preferImeKeys && (!this.systemKeyboardShown || hardware) && !this.preview && !this.raw.has(KeyCode.KEYCODE_ALT_RIGHT) &&
           !event.getModifierKeyState?.(['Alt'])) {
         const target = this.imeTypingKey(event);
         if (target) {
@@ -172,7 +194,7 @@ export class MobileKeyboardInput {
       if (down) this.local.add(code);
       return false;
     }
-    this.forwardKey(code, code, down);
+    this.forwardKey(code, swapCtrlCmd ? MobileKeyboardInput.swapCtrlCmd(code) : code, down);
     return true;
   }
 

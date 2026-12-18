@@ -384,30 +384,44 @@ inline int ApplyStreamWindowStrings(
   strings.set_resume_control(Text(localization::Literal("恢复控制", language)));
   strings.set_settings(Text(localization::settings[language]));
   strings.set_game_mode(Text(localization::Literal("游戏模式", language)));
-  strings.set_exit_game_mode(Text(localization::Literal("退出游戏模式", language)));
-  strings.set_game_mode_exit_hint(Text(localization::Literal("按 Ctrl+Alt+Enter 退出游戏模式", language)));
+#ifdef __APPLE__
+  constexpr auto exit_shortcut = "Control+Option+Return";
+#else
+  constexpr auto exit_shortcut = "Ctrl+Alt+Enter";
+#endif
+  strings.set_exit_game_mode(Text(localization::Literal("退出游戏模式", language) + " (" + exit_shortcut + ")"));
+  auto exit_hint = localization::Literal("按 {0} 退出游戏模式", language);
+  if (const auto pos = exit_hint.find("{0}"); pos != std::string::npos)
+    exit_hint.replace(pos, 3, exit_shortcut);
+  strings.set_game_mode_exit_hint(Text(exit_hint));
   strings.set_mouse_sensitivity(Text(localization::mouse_sensitivity[language]));
   strings.set_wheel_sensitivity(Text(localization::wheel_sensitivity[language]));
+  strings.set_keyboard(Text(localization::Literal("键盘", language)));
+  auto& mapping = window->template global<ui::MappingStrings>();
+  mapping.set_title(Text(localization::Literal("按键映射", language)));
+  mapping.set_source(Text(localization::Literal("本地按键", language)));
+  mapping.set_target(Text(localization::Literal("远端按键", language)));
+  mapping.set_scheme(Text(localization::Literal("映射方案", language)));
+  mapping.set_plain(Text(localization::Literal("原始按键", language)));
+  mapping.set_shortcuts(Text(localization::Literal("快捷键习惯", language)));
+  mapping.set_physical(Text(localization::Literal("物理位置", language)));
+  mapping.set_custom(Text(localization::Literal("自定义", language)));
+  mapping.set_reset(Text(localization::Literal("恢复默认", language)));
+  mapping.set_save(Text(localization::Literal("保存", language)));
+  mapping.set_cancel(Text(localization::Literal("取消", language)));
+  mapping.set_device(Text(localization::Literal("仅此设备", language)));
+  mapping.set_notice(Text(localization::Literal("部分快捷键可能只在本机生效，远端不会响应。", language)));
   strings.set_invert_wheel(Text(localization::invert_wheel[language]));
   strings.set_global_keyboard_hook(Text(localization::Literal("转发系统快捷键（全局键盘钩子）", language)));
-  strings.set_swap_macos_ctrl_cmd(Text(localization::stream_swap_ctrl_cmd[language]));
   strings.set_video_settings_unavailable(
       Text(localization::video_settings_unavailable[language]));
   strings.set_video_quality(Text(localization::video_quality[language]));
   strings.set_frame_rate(Text(localization::video_frame_rate[language]));
   strings.set_remote_resolution(Text(localization::resolution[language]));
-  strings.set_adaptation_policy(
-      Text(localization::video_adaptation_policy[language]));
   strings.set_quality_low(Text(localization::video_quality_low[language]));
   strings.set_quality_medium(
       Text(localization::video_quality_medium[language]));
   strings.set_quality_high(Text(localization::video_quality_high[language]));
-  strings.set_priority_frame_rate(
-      Text(localization::video_priority_frame_rate[language]));
-  strings.set_priority_quality(
-      Text(localization::video_priority_quality[language]));
-  strings.set_priority_balanced(
-      Text(localization::video_priority_balanced[language]));
   strings.set_audio(Text(localization::audio_capture[language]));
   strings.set_clipboard_enable(Text(localization::clipboard_enable[language]));
   strings.set_clipboard_disable(Text(localization::clipboard_disable[language]));

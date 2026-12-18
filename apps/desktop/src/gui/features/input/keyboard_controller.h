@@ -70,7 +70,7 @@ public:
   bool DeferPointerForPaste(const RemoteAction& action, float wheel_delta, bool precise);
   void ForceReleasePressedKeys();
   void RecoverCapturedState(const CapturedKeyboardQueue::Batch& batch);
-  void SendHeartbeat(bool force);
+  void SendHeartbeat(bool force, KeyboardLocks locks = {});
   InputOutcome ApplyRemoteEvent(const std::string &remote_id,
                         const RemoteAction &remote_action);
   InputOutcome ApplyRemoteText(const std::string& remote_id, const std::string& text);
@@ -109,6 +109,8 @@ private:
   bool IsPasteShortcut(int key_code);
   void ForwardKey(const KeyboardInput& key);
 #ifdef __APPLE__
+  KeyboardKey MacWindowOptionKey(bool down, bool send_text);
+  std::unordered_map<uint16_t, KeyboardKey> window_option_keys_;
   void RelayKey(RemoteState& state, KeyboardKey key, bool down,
                 std::optional<bool> caps_lock = std::nullopt);
   void ReleaseRelayedKeys(RemoteState& state);
@@ -134,7 +136,8 @@ private:
   InputOutcome InjectRemoteText(const std::string& text);
   InputOutcome ApplyRemoteTextLocked(const std::string& remote_id, const std::string& text);
   bool InjectRemoteKey(int key_code, bool is_down, uint32_t scan_code,
-                       bool extended, std::optional<bool> caps_lock = std::nullopt);
+                       bool extended, const RemoteState* sender = nullptr,
+                       std::optional<bool> caps_lock = std::nullopt);
   bool ApplyRemoteKey(const std::string& remote_id, RemoteState& state,
                       const KeyboardInput& input);
   // Caller holds remote_input_mutex_. Copy the id because this erases state.

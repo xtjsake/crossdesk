@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <remote_action.h>
+#include <keyboard_mapper.h>
 #include <first_frame_retry.h>
 #include <preview_subscription.h>
 #include <stream_names.h>
@@ -111,6 +112,7 @@ struct RemoteSession {
   struct StartMode {
     bool background = false;
     bool view_only = false;
+    bool load_saved_password = false;
   };
 
   explicit RemoteSession(StartMode mode)
@@ -224,6 +226,7 @@ struct RemoteSession {
   }
   char remote_password_[10] = "";
   bool used_temporary_password_ = false;
+  std::atomic<bool> used_saved_password_{false};
   ConnectionAuthState connection_auth_;
   // Owned by the UI thread. The immutable attempt ID also identifies its peer on retry.
   uint64_t join_attempt_ = 0;
@@ -267,7 +270,18 @@ struct RemoteSession {
   // Host metadata and dismissal state belong to this connection and are
   // protected by remote_version_mutex_.
   std::mutex remote_version_mutex_;
-  MacosModifierSwap modifier_swap_;  // Protected by remote_version_mutex_.
+  KeyboardMapper key_mapper_;
+  KeyboardProfile key_profile_;
+  std::string MappingScope(bool device) const {
+    std::string name = HostPlatformName(remote_platform_);
+    return device ? name + "/" + device_preference_key_ : name;
+  }
+  template <class Config>
+  void LoadKeyboardMapping(const Config& config) {
+    auto encoded = config.KeyboardMapping(MappingScope(true));
+    if (!encoded) encoded = config.KeyboardMapping(MappingScope(false));
+    if (!key_profile_.Decode(encoded.value_or(""))) key_profile_ = {};
+  }
   bool remote_host_info_received_ = false;
   std::optional<bool> lock_on_disconnect_;
   bool other_controllers_connected_ = false;
@@ -288,7 +302,7 @@ struct RemoteSession {
   std::mutex video_settings_mutex_;
   ConfirmedVideoFrameRate confirmed_frame_rate_;
   // Requested and confirmed settings for this remote session only.
-  static constexpr VideoSettings kDefaultVideoSettings{2, 60, 1};
+  static constexpr VideoSettings kDefaultVideoSettings{2, 60, kAutomaticVideoPreference};
   VideoSettings video_settings_ = kDefaultVideoSettings;
   // The initial capability negotiation is automatic. Only later requests
   // come from the user's video settings menu.
@@ -304,6 +318,9 @@ struct RemoteSession {
   bool privacy_status_received_ = false;
   bool privacy_unlock_notice_ = false;
   bool privacy_desktop_available_ = true;
+  bool PrivacyAvailable() const {  // Caller holds privacy_status_mutex_.
+    return privacy_desktop_available_ || (privacy_status_received_ && privacy_status_.lock_screen_supported);
+  }
   bool privacy_restore_pending_ = false;
   PrivacyRequest privacy_request_;
   uint64_t privacy_status_tick_ = 0;

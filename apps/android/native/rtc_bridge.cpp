@@ -25,6 +25,7 @@
 #include "microphone_input.h"
 #include <mobile_game_input.h>
 #include <mobile_game_layout.h>
+#include <mobile_keyboard_mapping.h>
 #include <mobile_id_proxy.h>
 #include <mobile_cursor_presentation.h>
 #include "mobile_direct_connection.h"
@@ -156,6 +157,7 @@ struct Session {
     });
   }
   std::set<int> pressed_keys;
+  mobile_controller::MobileKeyboardMapping physical_keyboard;
   enum class ButtonState { up, absolute_down, relative_down };
   std::array<ButtonState, 3> buttons{};
   void TrackMouseButton(int flag, ButtonState down_state) {
@@ -689,10 +691,11 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nTouch)(
   session->Send(kMouseStream, frame.to_json());
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointer)(
-    JNIEnv*, jclass, jlong handle, jfloat x, jfloat y, jint flag, jint wheel) {
+    JNIEnv*, jclass, jlong handle, jfloat x, jfloat y, jint flag, jint wheel, jboolean compatibility_click) {
   auto* s = From(handle); if (!s || flag < 0 || flag > 8) return;
   RemoteAction action{}; action.type = mouse;
   action.m = {std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f), wheel, static_cast<MouseFlag>(flag)};
+  action.mouse_click_compatibility = compatibility_click;
   s->game_pointer.x = action.m.x; s->game_pointer.y = action.m.y;
   s->NotePointerInput();
   s->TrackMouseButton(flag, Session::ButtonState::absolute_down);
@@ -721,13 +724,31 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointerRelative)(
   s->TrackMouseButton(flag, Session::ButtonState::relative_down);
   if (!s->GameHoldsMouseButton(flag)) s->Send(kMouseStream, message);
 }
-extern "C" JNIEXPORT void JNICALL JNI_METHOD(nKey)(JNIEnv*, jclass, jlong handle, jint key, jboolean down) {
-  auto* s = From(handle); if (!s) return;
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(keyboardMapping)(JNIEnv* env, jclass, jstring request) {
+  const auto result = mobile_controller::UpdateKeyboardMapping(String(env, request));
+  return env->NewStringUTF(result.c_str());
+}
+
+static void SendKey(Session* s, int key, bool down) {
   RemoteAction action{}; action.type = keyboard;
   action.k = {static_cast<size_t>(key), 0, false, down ? key_down : key_up};
   if (down) s->pressed_keys.insert(key); else s->pressed_keys.erase(key);
   s->Send(kKeyboardStream, action.to_json());
 }
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nKey)(JNIEnv*, jclass, jlong handle, jint key, jboolean down) {
+  auto* s = From(handle); if (!s) return;
+  for (const auto& held : s->physical_keyboard.Held())
+    if (KeyChord::Family(held.key_value) == KeyChord::Family(key)) return;
+  SendKey(s, key, down);
+}
+
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPhysicalKey)(
+    JNIEnv* env, jclass, jlong handle, jint key, jboolean down, jstring profile, jboolean swap) {
+  auto* s = From(handle); if (!s || key <= 0 || key > 255) return;
+  for (const auto& edge : s->physical_keyboard.Apply(key, down, String(env, profile), swap))
+    SendKey(s, edge.key.key_value, edge.down);
+}
+
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nText)(JNIEnv* env, jclass, jlong handle, jbyteArray bytes) {
   auto* s = From(handle); if (!s || !bytes) return;
   const auto size = env->GetArrayLength(bytes);
@@ -769,10 +790,11 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(nTickMicrophone)(JNIEnv*, jclass, j
   return s->microphone.pending() ? s->microphone.pollDelayMs() : 0;
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nVideoSettings)(
-    JNIEnv*, jclass, jlong handle, jint quality, jint rate, jint preference, jlong request_id) {
+    JNIEnv*, jclass, jlong handle, jint quality, jint rate, jlong request_id) {
   auto* s = From(handle);
   if (!s || !s->controller || s->stopping || request_id < 0 || request_id > UINT32_MAX) return false;
-  const auto data = android_controller::VideoSettingsMessage(quality, rate, preference, static_cast<uint32_t>(request_id));
+  const auto data = android_controller::VideoSettingsMessage(
+      quality, rate, crossdesk::kAutomaticVideoPreference, static_cast<uint32_t>(request_id));
   if (data.empty()) return false;
   return MiniRtcSendReliableDataFrame(s->controller, data.data(), data.size(), kControlStream) == 0;
 }
@@ -833,6 +855,7 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nFileBrowser)(
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPumpFiles)(JNIEnv*, jclass, jlong handle) {
   auto* s = From(handle);
   if (!s || s->stopping) return false;
+  s->Send(kKeyboardStream, s->physical_keyboard.Heartbeat(s->game));
   s->browser.Tick();
   s->files.Pump();
   return s->files.Sending();

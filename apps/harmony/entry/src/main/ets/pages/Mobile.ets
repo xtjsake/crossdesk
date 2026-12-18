@@ -500,12 +500,9 @@ struct Mobile {
           itemFontColor: ColorMetrics.resourceColor(this.theme.ink), itemSelectedFontColor: ColorMetrics.resourceColor(this.theme.selectionText)
         }).width('100%')
       }.padding(12).width('100%').backgroundColor(this.theme.surface).borderRadius(26).border({ width: 0.5, color: this.theme.line })
-      this.SectionTitle(tr("画面偏好"))
+      this.SectionTitle(tr("画面设置"))
       Column() {
-        Text(tr("偏好模式")).fontSize(14).fontColor(this.theme.ink).width('100%').margin({ bottom: 4 })
-        MobileSegment({ labels: [tr("帧率优先"), tr("画质优先"), tr("平衡")], selection: this.state.videoPreference,
-          changed: (i: number) => this.controller?.setPreference(i) })
-        Text(tr("画面质量")).fontSize(14).fontColor(this.theme.ink).width('100%').margin({ top: 12, bottom: 4 })
+        Text(tr("画面质量")).fontSize(14).fontColor(this.theme.ink).width('100%').margin({ bottom: 4 })
         MobileSegment({ labels: this.qualityLabels(), selection: this.state.defaultQuality >= 0 ? this.state.defaultQuality : this.state.recommendedQuality,
           changed: (i: number) => this.controller?.setDefaultQuality(i) })
         Text(tr("画面采集帧率")).fontSize(14).fontColor(this.theme.ink).width('100%').margin({ top: 12, bottom: 4 })
@@ -515,7 +512,7 @@ struct Mobile {
       this.SectionTitle(tr("屏幕方向"))
       Column() {
         this.SettingsToggle(tr("自动旋转屏幕"), this.state.autoRotate,
-          tr("手机全屏会话中，开启后遵循系统旋转设置，关闭后锁定当前屏幕方向。"),
+          tr("手机全屏会话中，开启后画面随手机旋转，不受系统方向锁定影响。关闭后锁定当前方向。"),
           (value: boolean) => this.controller?.setAutoRotate(value))
       }.padding({ left: 16, right: 16, top: 4, bottom: 4 }).width('100%').backgroundColor(this.theme.surface)
         .borderRadius(26).border({ width: 0.5, color: this.theme.line })

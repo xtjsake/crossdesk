@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "features/input/captured_keyboard_queue.h"
+#include <keyboard_mapper.h>
 
 // Run the native capture, queue, wire format and injection paths without
 // touching the test machine's keyboard lock or posting real input.
@@ -117,12 +118,26 @@ int main() {
     ok &= host.SendKeyboardCommandWithState(0x14, true, 0, false, false) == 0;
   ok &= Expect(writes == std::vector<bool>{false, false}, "Repeated off must stay off");
 
+  KeyboardProfile profile;
+  ok &= Expect(!profile.RemapsKey(kVkCapsLock), "Unmapped Caps Lock must sync");
+  profile.rules.push_back({{kVkCapsLock}, {0x1B}});
+  ok &= Expect(profile.RemapsKey(kVkCapsLock), "Source lock must respect mapping");
+  profile.rules.front() = {{0x1B}, {kVkCapsLock}};
+  ok &= Expect(profile.RemapsKey(kVkCapsLock), "Target lock must respect mapping");
+  ok &= host.SendKeyWithModifiers({'A'}, true, kCGEventFlagMaskShift, true) == 0;
+  ok &= host.SendKeyWithModifiers({'A'}, false, 0, false) == 0;
+  const auto both = kCGEventFlagMaskShift | kCGEventFlagMaskAlphaShift;
+  ok &= Expect(posted.size() >= 2 && (posted[posted.size()-2].flags & both) == both &&
+               !(posted.back().flags & both), "Remote modifiers and absolute lock must coexist");
+
+  // Start the legacy stream without the previous host's pending CGEvent state.
+  PlatformKeyboardCapturer legacy;
   session_locked = true;
   writes.clear();
-  ok &= host.SendKeyboardCommand(0x14, true) == 0;
-  ok &= host.SendKeyboardCommand(0x14, false) == 0;
+  ok &= legacy.SendKeyboardCommand(0x14, true) == 0;
+  ok &= legacy.SendKeyboardCommand(0x14, false) == 0;
   session_locked = false;
-  ok &= host.SendKeyboardCommand(0x14, true) == 0;
+  ok &= legacy.SendKeyboardCommand(0x14, true) == 0;
   ok &= Expect(writes == std::vector<bool>{false, true}, "Legacy headless toggle failed");
   if (ok) std::cout << "macOS Caps Lock round trip: PASS\n";
   return ok ? 0 : 1;

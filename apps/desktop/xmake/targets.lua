@@ -139,7 +139,8 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_lock.cpp",
                 "apps/desktop/src/platform/windows/desktop_automation.cpp",
                 "apps/desktop/src/platform/windows/drop_directory.cpp")
-            add_syslinks("Advapi32", "Wtsapi32", "Ole32", "OleAut32", "Uiautomationcore", "Shell32", "Uuid", {public = true})
+            add_syslinks("Advapi32", "Wtsapi32", "Ole32", "OleAut32", "Uiautomationcore", "Shell32", "Uuid",
+                "PowrProf", {public = true})
         elseif is_os("macosx") then
             add_files("apps/desktop/src/platform/macos/system_info.cpp",
                 "apps/desktop/src/platform/macos/screen_lock.cpp",
@@ -198,8 +199,9 @@ function setup_targets()
                 add_deps("crossdesk_wire")
                 add_includedirs("apps/desktop/src/gui")
             end
-            add_files("apps/desktop/tests/" .. name .. ".cpp")
-            add_frameworks("ApplicationServices", "Carbon", "IOKit")
+            add_files("apps/desktop/tests/" .. name .. ".cpp",
+                "apps/desktop/src/platform/macos/input/keyboard/extended_keys.mm")
+            add_frameworks("AppKit", "ApplicationServices", "Carbon", "IOKit")
         end
     end
 
@@ -232,6 +234,13 @@ function setup_targets()
         set_kind("binary")
         set_default(false)
         add_files("apps/desktop/tests/connection_status_protocol_test.cpp")
+
+    target("disconnect_lock_policy_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/disconnect_lock_policy_test.cpp")
 
     target("video_callback_lifetime_test")
         set_kind("binary")
@@ -279,8 +288,9 @@ function setup_targets()
                 "apps/desktop/src/platform/common/input",
                 "apps/desktop/src/device_controller", "apps/desktop/src/common",
                 "apps/desktop/src/log", "libs/wire/include")
-            add_files("apps/desktop/tests/macos_keyboard_tap_state_test.cpp")
-            add_frameworks("ApplicationServices", "Carbon", "IOKit")
+            add_files("apps/desktop/tests/macos_keyboard_tap_state_test.cpp",
+                "apps/desktop/src/platform/macos/input/keyboard/extended_keys.mm")
+            add_frameworks("AppKit", "ApplicationServices", "Carbon", "IOKit")
     end
 
     target("windows_sas_guard_test")
@@ -378,16 +388,8 @@ function setup_targets()
     target("version_checker_test")
         set_kind("binary")
         set_default(false)
-        add_packages("cpp-httplib", "nlohmann_json")
-        add_deps("rd_log", "crossdesk_wire", "updater_core")
-        add_includedirs("apps/desktop/src/version_checker")
-        add_files("apps/desktop/tests/version_checker_test.cpp",
-            "apps/desktop/src/version_checker/version_checker.cpp",
-            "apps/desktop/src/version_checker/linux_update_download.cpp")
-        if is_os("macosx") then
-            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-            add_frameworks("Security", "CoreFoundation")
-        end
+        add_deps("version_checker")
+        add_files("apps/desktop/tests/version_checker_test.cpp")
 
     target("update_checker_test")
         set_kind("binary")
@@ -527,9 +529,10 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/input")
             add_syslinks("Wtsapi32", "oleacc", "oleaut32", "ole32", {public = true})
         elseif is_os("macosx") then
-            add_frameworks("Carbon", {public = true})
+            add_frameworks("AppKit", "Carbon", {public = true})
             add_files("apps/desktop/src/platform/macos/input/mouse/*.cpp",
                 "apps/desktop/src/platform/macos/input/keyboard/*.cpp",
+                "apps/desktop/src/platform/macos/input/keyboard/extended_keys.mm",
                 "apps/desktop/src/platform/macos/input/device_controller_factory.cpp")
             add_includedirs("apps/desktop/src/platform/macos/input/mouse",
                 "apps/desktop/src/platform/macos/input/keyboard",
@@ -697,7 +700,6 @@ function setup_targets()
             if is_os("macosx") then
                 add_files("apps/desktop/src/platform/macos/updater/*.cpp")
                 add_syslinks("proc", {public = true})
-                add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
                 add_frameworks("Security", "CoreFoundation", {public = true})
             else
                 add_files("apps/desktop/src/platform/linux/updater/*.cpp")
@@ -729,7 +731,6 @@ function setup_targets()
 
     target("version_checker")
         set_kind("object")
-        add_packages("cpp-httplib")
         add_packages("nlohmann_json", {public = true})
         add_deps("rd_log", "crossdesk_wire", "updater_core")
         if is_config("CROSSDESK_PORTABLE", true) then
@@ -737,10 +738,6 @@ function setup_targets()
         end
         add_files("apps/desktop/src/version_checker/*.cpp")
         add_includedirs("apps/desktop/src/version_checker", {public = true})
-        if is_os("macosx") then
-            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-            add_frameworks("Security", "CoreFoundation")
-        end
 
     target("tools")
         set_kind("object")

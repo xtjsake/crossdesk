@@ -30,7 +30,6 @@
     <string name="text_eb4236fe6a926a5a" formatted="false">"Kéo xuống để làm mới"</string>
     <string name="text_37772187ab854191" formatted="false">"Tỷ lệ mất gói"</string>
     <string name="text_a567bdaa11367f26" formatted="false">"Vừa"</string>
-    <string name="text_e6ff95a9fe6acc7f" formatted="false">"Ưu tiên hình ảnh mượt mà và giảm độ phân giải mạnh hơn khi băng thông hạn chế hoặc bộ mã hóa chịu tải cao."</string>
     <string name="text_aa9e366f68d3d097" formatted="false">"Thấp"</string>
     <string name="text_f03d03eb35e3330c" formatted="false">"Đang dùng máy chủ tùy chỉnh"</string>
     <string name="text_2e9f4819e064ce12" formatted="false">"Lưu mật khẩu"</string>
@@ -49,7 +48,6 @@
     <string name="text_3fd47edce45b3603" formatted="false">"Đóng"</string>
     <string name="text_56a18c93e12fdc4e" formatted="false">"Đóng thanh điều khiển"</string>
     <string name="text_4eb0565cc4658d7f" formatted="false">"Tắt màn hình riêng tư"</string>
-    <string name="text_7d466b69be42fc43" formatted="false">"Cân bằng độ nét và độ mượt, chỉ giảm dần độ phân giải khi băng thông hạn chế hoặc tải mã hóa cao kéo dài."</string>
     <string name="text_b92421822c213c2b" formatted="false">"Độ phân giải"</string>
     <string name="text_2f9daa828907b93f" formatted="false">"Xóa"</string>
     <string name="text_0e46cdb3442edfba" formatted="false">"Xóa thông báo"</string>
@@ -84,7 +82,6 @@
     <string name="text_39f2f444a042643e" formatted="false">"Nhập tên máy chủ hoặc địa chỉ IPv4, bỏ phần giao thức và đường dẫn"</string>
     <string name="text_473400815c0f687d" formatted="false">"Âm thanh"</string>
     <string name="text_ab5ca1fab212f4ca" formatted="false">"Sao chép văn bản của thiết bị từ xa"</string>
-    <string name="text_c92269b2039e7aa3" formatted="false">"Luôn ưu tiên giữ độ phân giải cao. Khi thiếu băng thông, giảm tốc độ khung hình để giữ hình ảnh rõ nét."</string>
     <string name="text_7ff73de85ec16d15" formatted="false">"Mã hóa đa phương tiện"</string>
     <string name="text_22dc6217af77bc37" formatted="false">"Chữ và số"</string>
     <string name="text_9ca1cdaf831182e3" formatted="false">"Không khởi tạo được bộ lưu trữ bảo mật hoặc chứng chỉ. Hãy thử lại hoặc xóa dữ liệu ứng dụng"</string>
@@ -112,8 +109,6 @@
     <string name="text_1f672b9b18d18e87" formatted="false">"Đã kết nối "</string>
     <string name="text_9c05d9d7fa1b0abd" formatted="false">"Đã kết nối với máy chủ"</string>
     <string name="text_f9404bf335bc14cf" formatted="false">"Tốc độ khung hình"</string>
-    <string name="text_9ae0c69e26db1d6a" formatted="false">"Mượt"</string>
-    <string name="text_df544e46aa4d5c17" formatted="false">"Cân bằng"</string>
     <string name="text_3362e8fa7f65cc2f" formatted="false">"Tệp giấy phép trong ứng dụng bị thiếu hoặc bị hỏng. Hãy cài đặt lại ứng dụng."</string>
     <string name="text_3f2904435942cc0f" formatted="false">"Phiên bản phát triển có các thay đổi chưa được phát hành. Liên kết bên dưới dẫn đến mã nguồn của phiên bản cơ sở."</string>
     <string name="text_4338afaad52ea445" formatted="false">"Bật lưu"</string>
@@ -211,8 +206,6 @@
     <string name="text_5f76b2bf82dd2c5d" formatted="false">"Phiên bản"</string>
     <string name="text_16410ee9663fad10" formatted="false">"Tuyên bố về bản quyền và giấy phép"</string>
     <string name="text_11de77e1e41e680f" formatted="false">"Bàn phím máy tính"</string>
-    <string name="text_20f57900234debd7" formatted="false">"Ưu tiên chất lượng"</string>
-    <string name="text_43b04aba53a54cf5" formatted="false">"Tùy chọn hình ảnh"</string>
     <string name="text_82a5600c470179fa" formatted="false">"Độ trễ hình ảnh"</string>
     <string name="text_33b458faaf967e15" formatted="false">"Cài đặt hình ảnh"</string>
     <string name="text_afb5acdf8f07fadb" formatted="false">"Chất lượng hình ảnh"</string>
@@ -247,6 +240,7 @@
     <string name="text_b6cd8dc78a0aa7dd" formatted="false">"Theo con trỏ"</string>
     <string name="text_98bb56f75aa477fa" formatted="false">"Các nút chuột ảo di chuyển theo con trỏ"</string>
     <string name="text_2e567e3045bf92aa" formatted="false">"Đảo chiều cuộn"</string>
+    <string name="text_7d1a4301da31092e" formatted="false">"Hoán đổi Ctrl và Cmd"</string>
     <string name="text_537f1d58c460e682" formatted="false">"Kéo chuột ảo"</string>
     <string name="text_62c199f37bf95869" formatted="false">"Màn hình riêng tư trên thiết bị từ xa đã được mở khóa bằng phím tắt trên thiết bị đó. Bấm “Khóa” để bật lại màn hình riêng tư và tắt tính năng mở khóa bằng phím tắt trên thiết bị đó."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"Phiên bản ứng dụng trên thiết bị được điều khiển quá cũ, hãy cập nhật lên phiên bản mới nhất."</string>
@@ -329,7 +323,7 @@
     <string name="text_3beca60bd0c654f7" formatted="false">"Ảnh xem trước có thể chứa thông tin cá nhân hoặc công việc trên máy tính từ xa. Khi bật tính năng này, mỗi lần kết nối, ứng dụng sẽ tự động lưu một ảnh trên thiết bị này và hiển thị ảnh trong danh sách kết nối gần đây. Bạn có thể tắt tính năng và xóa ảnh bất cứ lúc nào."</string>
     <string name="text_b1c27820fec23edb" formatted="false">"Cao"</string>
     <string name="text_844b8cc8dff7c1d8" formatted="false">"Mặc định"</string>
-    <string name="text_ac466cb1978626c8" formatted="false">"Trong phiên toàn màn hình trên điện thoại, hãy bật tùy chọn này để xoay màn hình theo cài đặt hệ thống hoặc tắt để khóa hướng màn hình hiện tại."</string>
+    <string name="text_e81c126513d33985" formatted="false">"Trong phiên toàn màn hình trên điện thoại, màn hình xoay theo điện thoại ngay cả khi hệ thống đã khóa xoay. Tắt tùy chọn này để khóa hướng hiện tại."</string>
     <string name="text_1184a97edd8e1646" formatted="false">"Nút chuột phải, nhấn giữ và kéo, thả để dừng kéo"</string>
     <string name="text_926eaa3af0b5e48e" formatted="false">"Nút chuột trái, nhấn giữ và kéo, thả để dừng kéo"</string>
     <string name="text_269f39a07b4a4e01" formatted="false">"Điều khiển chuột"</string>
@@ -471,7 +465,6 @@
     <string name="text_4e1449e7d5e50593" formatted="false">"Hiện"</string>
     <string name="text_145219e726b87790" formatted="false">"Ẩn"</string>
     <string name="text_f803a49c79d910de" formatted="false">"Chế độ điều khiển"</string>
-    <string name="text_fef27b8b80f7e489" formatted="false">"Chế độ ưu tiên"</string>
     <string name="text_67fd1a79584af52f" formatted="false">"Cài đặt phiên"</string>
     <string name="text_d0b0efe140f0cc9b" formatted="false">"Mặc định chung"</string>
     <string name="text_4feba0a7897ea788" formatted="false">"Dùng cài đặt riêng của thiết bị"</string>
@@ -537,4 +530,20 @@
     <string name="text_589de1433cbfdab4" formatted="false">"Lịch sử truyền tệp"</string>
     <string name="text_990f283d1b1d7b57" formatted="false">"Chưa có lượt truyền tệp"</string>
     <string name="text_95d30bca39245514" formatted="false">"Đã chọn {0} mục"</string>
+    <string name="text_97e6c6efe610a2a8" formatted="false">"Ánh xạ phím"</string>
+    <string name="text_e4c24e53534cd7ed" formatted="false">"Phím cục bộ"</string>
+    <string name="text_b30ccd369e3fbd40" formatted="false">"Phím từ xa"</string>
+    <string name="text_cec21e5d37685cee" formatted="false">"Phím gốc"</string>
+    <string name="text_ba2e93e73037c71e" formatted="false">"Đặt lại"</string>
+    <string name="text_f35bed5b917f8286" formatted="false">"Một số phím tắt có thể chỉ hoạt động trên thiết bị này."</string>
+    <string name="text_08730d895d4df14a" formatted="false">"Chỉ thiết bị này"</string>
+    <string name="text_52abc59bf420f8ec" formatted="false">"Bố cục phím"</string>
+    <string name="text_ef145fe3ff2aa710" formatted="false">"Phím tắt quen thuộc"</string>
+    <string name="text_4c27174b03b8e495" formatted="false">"Vị trí phím"</string>
+    <string name="text_fe31585819ad9445" formatted="false">"Tải xuống và cài đặt bản cập nhật"</string>
+    <string name="text_b2857363096ffd5e" formatted="false">"Đang tải xuống bản cập nhật…"</string>
+    <string name="text_10d4fb43153e08ea" formatted="false">"Đang chuẩn bị cài đặt…"</string>
+    <string name="text_c25686ae83767293" formatted="false">"Không thể xác minh gói cập nhật. Hãy tải gói từ trang web chính thức để cài đặt thủ công."</string>
+    <string name="text_64cd6fc7a7333370" formatted="false">"Cho phép CrossDesk cài đặt ứng dụng không xác định, sau đó quay lại và thử lại."</string>
+    <string name="text_d1e5056462f19dab" formatted="false">"Cập nhật chưa hoàn tất. Hãy thử lại hoặc cài đặt thủ công."</string>
 </resources>

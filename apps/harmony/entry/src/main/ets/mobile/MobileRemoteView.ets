@@ -10,6 +10,7 @@ import { RemoteEntry, RemoteFiles, MobileTransfers, TransferItem, TransferState 
 import { RemoteViewport, MouseInput, TouchInput, NativeTouchInput, TouchPoint, clamp, NetworkStatistics, Traffic, asciiKey, videoFrameRates } from './ControllerModels';
 import { MobileTheme } from './MobileTheme';
 import { MobileSegment, MobileIcon, MobileIconButton } from './MobileWidgets';
+import { KeyboardMappingPanel } from './KeyboardMappingPanel';
 import { MobileKeyboardInput } from './MobileKeyboardInput';
 import { MobileGamePad } from './MobileGamePad';
 
@@ -29,6 +30,7 @@ const editGameControlsId: number = 14;
 const pinPointerId: number = 16;
 const invertWheelId: number = 17;
 const followPointerId: number = 18;
+const keyboardMappingId: number = 19;
 const menuIconSize: number = 19;
 @Component
 export struct MobileRemoteView {
@@ -568,6 +570,7 @@ export struct MobileRemoteView {
     if (index === pinPointerId) this.controller?.setFixedMousePointer(!this.pointerPinned());
     if (index === followPointerId) this.controller?.setMouseBarFollowsPointer(!this.followsPointer());
     if (index === invertWheelId) this.controller?.setInvertWheel(!this.state.invertWheel);
+    if (index === keyboardMappingId) { this.release(); this.menu = 'mapping'; }
     if (index === 11) this.controller?.setNativeTouch(!this.nativeTouch);
     if (index === 2) {
       this.release();
@@ -595,20 +598,24 @@ export struct MobileRemoteView {
   private labels(): string[] {
     return [tr("键盘"), this.state.relative ? tr("相对鼠标") : tr("绝对鼠标"), this.mouseVisible() ? tr("收起鼠标") : tr("虚拟鼠标"), tr("显示器"), tr("画面设置"), this.state.muted ? tr("静音") : tr("声音"), tr("文件传输"), tr("网络状态"), tr("剪贴板"), this.state.privacyButtonTitle, tr(this.gameActive ? "退出游戏模式" : "游戏模式"), tr("原生触控"), tr("仅观看"), tr("自动旋转屏幕"), tr("编辑游戏按键"),
       tr(this.state.microphoneSharing ? "停止共享麦克风" : this.state.microphoneRequest ? "连接中…" : "共享麦克风"),
-      tr("固定指针"), tr("翻转滚轮方向"), tr("跟随指针")];
+      tr("固定指针"), tr("翻转滚轮方向"), tr("跟随指针"), tr("按键映射")];
   }
   private controlIds(): number[] {
     if (this.state.viewOnly) return [12, 3, 4, 13, 5, 7];
     const pointerControls = this.columns() === 4 ? [invertWheelId, pinPointerId, followPointerId] :
       [pinPointerId, followPointerId, invertWheelId];
     const inputControls = this.gameActive ? [2] : [0, 2, ...pointerControls, 1];
+    if (!this.gameActive && this.state.platform && this.state.platform !== 'unknown') inputControls.push(keyboardMappingId);
     return [12, ...inputControls, 11, 10, editGameControlsId, 3, 4, 13, 5, 15, 8, 6, 7, 9].filter((index: number) =>
       (index !== 15 || this.state.supportsMicrophone) && (index !== editGameControlsId || this.gameActive) && (index !== 11 || this.state.supportsNativeTouch) &&
       (index !== 1 || (!this.nativeTouch && !(this.showMouseBar() && this.pointerPinned()))) &&
       (index !== 10 || this.state.ready) &&
       (index !== 9 || this.state.privacyVisible));
   }
-  private icons(): string[] { return ['keyboard', 'mouse', 'mouse', 'display', 'sliders', this.state.muted ? 'muted' : 'audio', 'folder', 'chart', 'clipboard', this.state.privacyEnabled ? 'eye_off' : 'eye', 'gamepad', 'mouse', 'monitor_eye', 'rotate', 'settings', 'microphone', 'cursor_lock', 'invert_wheel', 'cursor_follow']; }
+  private icons(): string[] { return ['keyboard', 'mouse', 'mouse', 'display', 'sliders', this.state.muted ? 'muted' : 'audio', 'folder', 'chart', 'clipboard', this.state.privacyEnabled ? 'eye_off' : 'eye', 'gamepad', 'mouse', 'monitor_eye', 'rotate', 'settings', 'microphone', 'cursor_lock', 'invert_wheel', 'cursor_follow', 'keyboard']; }
+  private swapMacCtrlCmd(): boolean {
+    return !this.gameActive && this.state.platform === 'macos' && this.state.swapMacCtrlCmd;
+  }
   private controlSelected(index: number): boolean {
     return index === 2 && this.gameActive && this.mouseVisible() || index === 11 && this.nativeTouch || index === 12 && this.state.viewOnly ||
       index === 13 && this.state.autoRotate || index === 15 && this.state.microphoneSharing ||
@@ -809,7 +816,7 @@ export struct MobileRemoteView {
         }
         Row({ space: 6 }) {
           if (this.menu === 'controls') { Row() {}.width(6).height(6).borderRadius(3).backgroundColor(this.theme.green) }
-          Text(this.menu === 'controls' ? tr("已连接") : this.menu === 'browser' ? tr("远端文件") : this.menu === 'files' ? tr("文件传输") : this.menu === 'video' ? tr("画面设置") : tr("网络状态"))
+          Text(this.menu === 'mapping' ? tr("按键映射") : this.menu === 'controls' ? tr("已连接") : this.menu === 'browser' ? tr("远端文件") : this.menu === 'files' ? tr("文件传输") : this.menu === 'video' ? tr("画面设置") : tr("网络状态"))
             .fontSize(this.menu === 'browser' || this.menu === 'files' ? 17 : 14).fontWeight(600).fontColor(this.theme.ink)
         }.layoutWeight(1)
         MobileIconButton({ icon: 'close', label: tr("关闭控制栏"), iconExtent: 30, iconSize: 20, action: () => this.menu = '' })
@@ -869,6 +876,8 @@ export struct MobileRemoteView {
             }
             if (this.state.privacyFeedback) { Text(this.state.privacyFeedback).fontSize(11).fontColor(this.theme.secondary).width('100%') }
             TransferPanel({ transfers: this.state.transfers, controller: this.controller, openList: () => this.menu = 'files' })
+          } else if (this.menu === 'mapping') {
+            KeyboardMappingPanel({ controller: this.controller, close: () => this.menu = 'controls' })
           } else if (this.menu === 'files') {
             if (this.state.ready && !this.state.viewOnly) {
               Row({ space: 10 }) {
@@ -900,9 +909,6 @@ export struct MobileRemoteView {
             MobileSegment({ labels: this.state.highFrameRate ? ['30 fps', '60 fps', '120 fps', '144 fps'] : ['30 fps', '60 fps'],
               selection: this.state.showVideoSelection ? videoFrameRates.indexOf(this.state.videoRate) : -1,
               available: this.state.videoSupported, changed: (i: number) => this.controller?.updateVideo(1, videoFrameRates[i]) })
-            Text(tr("画面偏好")).fontSize(12).width('100%')
-            MobileSegment({ labels: [tr("帧率优先"), tr("画质优先"), tr("平衡")], selection: this.state.showVideoSelection ? this.state.videoSelectedPreference : -1,
-              available: this.state.videoSupported, changed: (i: number) => this.controller?.updateVideo(2, i) })
           } else {
             Row({ space: 4 }) {
               Text('').width(48)
@@ -1166,12 +1172,15 @@ export struct MobileRemoteView {
           this.mouse.scroll(event.getHorizontalAxisValue(), true);
         })
         .onFocus(() => { this.surfaceFocused = true; this.updateKeyboardFocus(); if (this.keyboard && this.systemKeyboard && !this.shortcutPanel) this.layoutKeyboard.show(); })
-        .onKeyPreIme((e: KeyEvent) => this.layoutKeyboard.preIme(e, this.state.prefersImeKeys))
+        .onKeyPreIme((e: KeyEvent) => this.layoutKeyboard.preIme(e, this.state.prefersImeKeys,
+          !this.state.keyboardProfile && this.swapMacCtrlCmd(), this.gameActive ? [] : this.state.mappedKeys,
+          this.gameActive ? [] : this.state.mappedShortcuts))
         .onKeyEvent((e: KeyEvent) => {
           if (e.keyCode === KeyCode.KEYCODE_BACK || this.shortcutManager || this.menu || this.state.modal || this.state.viewOnly) return false;
           if (e.type !== KeyType.Down && e.type !== KeyType.Up) return false;
           if (this.layoutKeyboard.unconsumed(e)) return true;
-          this.controller?.physicalKey(e.keyCode, e.type === KeyType.Down); return true;
+          const code = !this.state.keyboardProfile && this.swapMacCtrlCmd() ? MobileKeyboardInput.swapCtrlCmd(e.keyCode) : e.keyCode;
+          this.controller?.physicalKey(code, e.type === KeyType.Down); return true;
         })
         .onBlur(() => { this.surfaceFocused = false; this.updateKeyboardFocus(); this.hideSystemPointer(false); this.controller?.release(); })
         .accessibilityText(tr("单指轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"))

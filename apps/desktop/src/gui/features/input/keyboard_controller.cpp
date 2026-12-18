@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,7 +39,16 @@ constexpr uint32_t kHeartbeatIntervalMs = 500;
 constexpr uint32_t kRemoteReleaseTimeoutMs = 2500;
 constexpr uint32_t kReleaseRetryIntervalMs = 250;
 constexpr int kVkReturn = 0x0D;
-constexpr int kVkCapsLock = 0x14;
+
+#if defined(__linux__) && !defined(__OHOS__)
+bool IsSingleLayoutCharacter(const std::string& text) {
+  const char* next = text.data();
+  size_t remaining = text.size();
+  const auto ch = SDL_StepUTF8(&next, &remaining);
+  // Keep Space, Tab, Return and multi-character commits free of modifiers.
+  return remaining == 0 && ch > 0x20 && (ch < 0x7f || ch >= 0xa0);
+}
+#endif
 
 int NormalizeWindowsModifierVk(int key_code, uint32_t scan_code,
                                bool extended) {
@@ -145,22 +155,34 @@ void KeyboardController::SendCapturedEvent(const CapturedKeyboardQueue::Event& e
       QueueAfterPaste(event);
       return;
     }
-    // Resolve the remote Win key after earlier events have been drained.
-    // A held chord keeps the swap preference it started with.
-    auto target = owner_.FindRemoteSession(owner_.controlled_remote_id_);
-    if (!target) return;
-    const bool command = IsKeyPressed(0x5B) || IsKeyPressed(0x5C);
-    const bool control = IsKeyPressed(0x11) || IsKeyPressed(0xA2) || IsKeyPressed(0xA3);
-    bool swap = owner_.config_center_ && owner_.config_center_->IsSwapMacosCtrlCmd();
+    // Mission Control needs the remote Windows key. Depending on the layout
+    // that can be Command, Control or Option, including during a held chord.
+    const auto target = owner_.FindRemoteSession(owner_.controlled_remote_id_);
+    const bool task_view = event.system_key == MacSystemKey::MissionControl;
+    if (!target || (task_view && IsKeyPressed(0x09))) return;
+    const bool swap = owner_.config_center_ && owner_.config_center_->IsSwapMacosCtrlCmd();
+    bool win_held = false;
+    int win = 0;
     {
       std::lock_guard lock(target->remote_version_mutex_);
       if (target->remote_platform_ != HostPlatform::Windows) return;
-      if (command || control) swap = target->modifier_swap_.SwapsCurrentChord();
+      for (auto key : target->key_mapper_.Held()) {
+        const int family = KeyChord::Family(key.key_value);
+        if (family == 0x11) return;
+        if (family == 0x5B) win_held = true;
+      }
+      if (!win_held) {
+        for (int key : {0x5B, 0xA2, 0xA4}) {
+          auto preview = target->key_mapper_;
+          const auto edges = preview.Apply({size_t(key), 0, false}, true, target->key_profile_, swap);
+          if (edges.size() == 1 && edges[0].down && KeyChord::Family(edges[0].key.key_value) == 0x5B) {
+            win = key;
+            break;
+          }
+        }
+        if (!win) return;
+      }
     }
-    const bool win_held = swap ? control : command;
-    const bool task_view = event.system_key == MacSystemKey::MissionControl;
-    if ((swap ? command : control) || (task_view && IsKeyPressed(0x09))) return;
-    const int win = swap ? 0xA2 : 0x5B;
     if (!win_held) SendKeyCommand(win, true);
     if (task_view) {
       SendKeyCommand(0x09, true, 0x0F);
@@ -207,6 +229,7 @@ void KeyboardController::ForceReleasePressedKeys() {
     std::lock_guard<std::mutex> lock(pressed_keys_mutex_);
     pressed_keys.swap(pressed_keys_);
 #ifdef __APPLE__
+    window_option_keys_.clear();
     modifier_holds_ = {};
 #endif
   }
@@ -246,7 +269,7 @@ void KeyboardController::RecoverCapturedState(const CapturedKeyboardQueue::Batch
   SendHeartbeat(true);
 }
 
-void KeyboardController::SendHeartbeat(bool force) {
+void KeyboardController::SendHeartbeat(bool force, KeyboardLocks locks) {
   const uint32_t now = static_cast<uint32_t>(SDL_GetTicks());
   if (!force && now - last_heartbeat_tick_ < kHeartbeatIntervalMs) {
     return;
@@ -254,6 +277,7 @@ void KeyboardController::SendHeartbeat(bool force) {
 
   RemoteAction action{};
   action.type = ControlType::keyboard_state;
+  action.keyboard_locks = locks;
   action.ks.seq = ++state_sequence_;
   {
     std::lock_guard<std::mutex> lock(pressed_keys_mutex_);
@@ -323,6 +347,7 @@ void KeyboardController::SendWindowKey(int key_code, bool is_down, bool shift,
                                        [[maybe_unused]] bool altgr, const std::string& text,
                                        [[maybe_unused]] bool prefer_key) {
   bool send_text = !text.empty();
+  uint32_t scan_code = 0;
 #if defined(__linux__) && !defined(__OHOS__)
   std::function<void()> commit;
   if (send_text) commit = [&] { SendText(text); };
@@ -333,6 +358,15 @@ void KeyboardController::SendWindowKey(int key_code, bool is_down, bool shift,
 #elif defined(_WIN32)
   // The window handles typing when the native hook is disabled or unavailable.
   if (prefer_key && is_down && !HasWindowPress(VK_RMENU)) send_text = false;
+#elif defined(__APPLE__)
+  if (!IsKeyboardModifier(key_code)) {
+    const auto key = MacWindowOptionKey(is_down, send_text);
+    if (key.key_code > 0) {
+      key_code = key.key_code;
+      scan_code = key.scan_code;
+      send_text = false;
+    }
+  }
 #endif
   if (send_text) {
     if (is_down) SendText(text);
@@ -340,7 +374,9 @@ void KeyboardController::SendWindowKey(int key_code, bool is_down, bool shift,
   }
   if (key_code < 0) return;
   window_shift_.Forward(key_code, is_down, shift, HeldShift(),
-                        [this](int key, bool down) { SendKeyCommand(key, down); });
+                        [this, key_code, scan_code](int key, bool down) {
+                          SendKeyCommand(key, down, key == key_code ? scan_code : 0);
+                        });
 }
 
 void KeyboardController::SyncPointerShift(bool shift) {
@@ -435,22 +471,25 @@ bool KeyboardController::HandleGameModeEnter(bool down, bool extended) {
 }
 
 bool KeyboardController::IsPasteShortcut(int key_code) {
-  if (key_code != 'V' && key_code != 0x2d) return false;
   const auto session = owner_.FindRemoteSession(owner_.controlled_remote_id_);
   if (!session || !session->CanSyncClipboard()) return false;
-  bool mac, swapped;
-  {
-    std::lock_guard lock(session->remote_version_mutex_);
-    mac = session->remote_platform_ == HostPlatform::MacOS;
-    swapped = session->modifier_swap_.SwapsCurrentChord();
+  std::lock_guard lock(session->remote_version_mutex_);
+  if (key_code != 'V' && key_code != 0x2D && session->key_profile_.rules.empty()) return false;
+  // Preview exactly the output chord that will be sent after clipboard sync.
+  auto preview = session->key_mapper_;
+  const bool mac = session->remote_platform_ == HostPlatform::MacOS;
+  const bool swap = MacosModifierSwap::AppliesTo(session->remote_platform_) &&
+                    owner_.config_center_->IsSwapMacosCtrlCmd();
+  auto edges = preview.Apply({size_t(key_code), 0, false}, true, session->key_profile_, swap);
+  unsigned mods = 0;
+  for (auto key : preview.Held()) mods |= KeyChord::Bit(key.key_value);
+  for (const auto& edge : edges) {
+    if (!edge.down) continue;
+    if (!mac && edge.key.key_value == 0x2D && (mods & KeyChord::Bit(0x10))) return true;
+    if (edge.key.key_value == 'V' && (mods & (KeyChord::Bit(17) | KeyChord::Bit(91))) ==
+        KeyChord::Bit(mac ? 91 : 17)) return true;
   }
-  if (key_code == 0x2d)  // Shift+Insert on Windows and Linux
-    return !mac && (IsKeyPressed(0x10) || IsKeyPressed(0xa0) || IsKeyPressed(0xa1));
-  const bool meta = IsKeyPressed(0x5b) || IsKeyPressed(0x5c);
-  const bool ctrl = IsKeyPressed(0x11) || IsKeyPressed(0xa2) || IsKeyPressed(0xa3);
-  // Use the mapping locked in when the modifier went down. Win+V on
-  // Windows opens clipboard history and must remain a normal shortcut.
-  return mac != swapped ? meta && !ctrl : ctrl && !meta;
+  return false;
 }
 
 bool KeyboardController::DeferPointerForPaste(const RemoteAction& action, float wheel_delta, bool precise) {
@@ -509,7 +548,7 @@ void KeyboardController::FlushPendingPaste() {
       state = State::TimedOut;
   }
 
-  // Heartbeats describe only forwarded keys. On failure suppress the V/Insert
+  // Heartbeats describe only forwarded keys. On failure suppress the source
   // press and repeats until release, then deliver subsequent typing in order.
   auto queued = std::exchange(paste_queue_, {});
   const auto paste_key = std::get<CapturedKeyboardQueue::Event>(queued.front()).key;
@@ -546,15 +585,11 @@ void KeyboardController::ForwardKey(const KeyboardInput& input) {
   key_code = NormalizeWindowsModifierVk(key_code, scan_code, extended);
 #endif
 
-  if (key_code == kVkCapsLock && is_down) {
-    bool new_press;
-    {
-      std::lock_guard lock(pressed_keys_mutex_);
-      new_press = pressed_keys_.count({kVkCapsLock, false}) == 0;
-    }
+  if (is_down && IsKeyboardLock(key_code)) {
+    if (IsKeyPressed(key_code)) return;
     // Both messages use the ordered keyboard channel. Publish the released
     // state before a fresh press so a host can repair a missing key-up first.
-    if (new_press) SendHeartbeat(true);
+    SendHeartbeat(true);
   }
 
   RemoteAction action{};
@@ -572,6 +607,25 @@ void KeyboardController::ForwardKey(const KeyboardInput& input) {
 }
 
 #ifdef __APPLE__
+static CGEventFlags MacModifierForVk(int vk, CGEventFlags* family = nullptr) {
+  for (const auto& pair : kMacModifierPairs) {
+    const auto& [left, right] = pair.sides;
+    // The macOS injector maps generic Shift, Ctrl and Alt to the left key.
+    if (vk != left.vk && vk != right.vk && !(pair.generic_vk && vk == pair.generic_vk))
+      continue;
+    if (family) *family = pair.aggregate | left.mask | right.mask;
+    return pair.aggregate | (vk == right.vk ? right.mask : left.mask);
+  }
+  return 0;
+}
+
+static CGEventFlags MacModifierFlags(const PressedKeys& held, int excluding = 0) {
+  CGEventFlags flags = 0;
+  for (const auto& [id, key] : held)
+    if (key.key_code != excluding) flags |= MacModifierForVk(key.key_code);
+  return flags;
+}
+
 void KeyboardController::RelayKey(RemoteState& state, KeyboardKey key, bool down,
                                   std::optional<bool> caps_lock) {
   const auto id = key.Id();
@@ -609,12 +663,13 @@ void KeyboardController::SetMacRelayTarget(const std::string& target_id) {
       const bool local = state.local_keys.count(id) != 0;
       if (relay) {
         if (local) {
-          if (!InjectRemoteKey(key.key_code, false, key.scan_code, key.extended)) continue;
+          if (!InjectRemoteKey(key.key_code, false, key.scan_code, key.extended, &state))
+            continue;
           state.local_keys.erase(id);
         }
         RelayKey(state, key, true);
       } else if (!local) {
-        if (InjectRemoteKey(key.key_code, true, key.scan_code, key.extended)) {
+        if (InjectRemoteKey(key.key_code, true, key.scan_code, key.extended, &state)) {
           state.local_keys[id] = key;
           pending_key_releases_.Supersede(id);
         } else {
@@ -651,7 +706,7 @@ bool KeyboardController::ApplyRemoteKey(const std::string& remote_id,
     // A held key whose relay ended is released on the old target. Its
     // remaining repeats must not start a new press on this Mac.
     if (local == state.local_keys.end() && state.pressed_keys.count(id)) return true;
-    if (!InjectRemoteKey(code, true, input.scan_code, input.extended, input.caps_lock))
+    if (!InjectRemoteKey(code, true, input.scan_code, input.extended, &state, input.caps_lock))
       return false;
     state.local_keys[id] = key;
     return true;
@@ -662,7 +717,7 @@ bool KeyboardController::ApplyRemoteKey(const std::string& remote_id,
   }
   if (local != state.local_keys.end()) {
     if (!InjectRemoteKey(code, false, local->second.scan_code,
-                         local->second.extended, input.caps_lock)) return false;
+                         local->second.extended, &state, input.caps_lock)) return false;
     state.local_keys.erase(local);
   }
   return true;
@@ -676,7 +731,25 @@ bool KeyboardController::ApplyRemoteKey(const std::string& remote_id,
 
 bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
                                          uint32_t scan_code, bool extended,
-                                         std::optional<bool> caps_lock) {
+                                         [[maybe_unused]] const RemoteState* sender,
+                                         [[maybe_unused]] std::optional<bool> caps_lock) {
+#ifdef __APPLE__
+  const KeyboardKey key{key_code, scan_code, extended};
+  // Ordinary keys use only this sender's local chord. Cleanup runs after the
+  // sender has been removed, so it has no shortcut modifiers of its own.
+  CGEventFlags flags = sender ? MacModifierFlags(sender->local_keys, key_code) : 0;
+  CGEventFlags family = 0;
+  if (const auto changing = MacModifierForVk(key_code, &family)) {
+    // Modifier edges describe a shared physical keyboard. Post one down and
+    // one final up per side, including generic/left aliases and disconnects.
+    if (is_down && sender && sender->local_keys.count(key.Id())) return true;
+    for (const auto& [_, peer] : remote_states_)
+      if (&peer != sender) flags |= MacModifierFlags(peer.local_keys) & family;
+    if ((flags & changing) == changing) return true;
+    if (is_down) flags |= changing;
+  }
+  return owner_.devices_.SendMacKeyboardCommand(key, is_down, flags, caps_lock);
+#else
 #if _WIN32
   if (owner_.privacy_.Engaged() && !IsWindowsPrivacyDesktopAvailable()) {
     owner_.privacy_.SuspendForDesktop();
@@ -733,7 +806,8 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
   }
 #endif
   return owner_.devices_.SendKeyboardCommand(key_code, is_down, scan_code,
-                                             extended, caps_lock);
+                                             extended);
+#endif
 }
 
 InputOutcome KeyboardController::ApplyRemoteEvent(const std::string& remote_id,
@@ -798,7 +872,8 @@ InputOutcome KeyboardController::ApplyRemoteTextLocked(const std::string& remote
 #endif
   if (!owner_.devices_.SupportsTextInput()) return InputOutcome::failed;
 #if defined(__linux__) && !defined(__OHOS__)
-  if (IsWaylandSession() && LinuxUnicodeHexInputEnabled()) {
+  const bool wayland = IsWaylandSession();
+  if (wayland && LinuxUnicodeHexInputEnabled()) {
     // The shortcut must not run with a key held by any remote peer.
     if (!pending_key_releases_.Empty()) return InputOutcome::failed;
     for (const auto& peer : remote_states_) {
@@ -825,6 +900,12 @@ InputOutcome KeyboardController::ApplyRemoteTextLocked(const std::string& remote
   bool ready = true;
   for (const auto& [id, key] : state.pressed_keys) {
     if (!IsKeyboardModifier(key.key_code)) continue;
+#if defined(__linux__) && !defined(__OHOS__)
+    // X11 resolves the character with the active XKB modifiers. Releasing
+    // and restoring Shift here turns one chord into two Shift taps for IMEs.
+    if (!wayland && KeyChord::Family(key.key_code) == 0x10 &&
+        IsSingleLayoutCharacter(text)) continue;
+#endif
     if (!InjectRemoteKey(key.key_code, false, key.scan_code, key.extended)) {
       ready = false;
       break;
@@ -931,6 +1012,37 @@ InputOutcome KeyboardController::ApplyRemoteState(const std::string& remote_id,
     pending_key_releases_.Supersede(injected.Id());
     UpdatePressedKey(state.pressed_keys, injected, key.is_down);
   }
+#ifdef _WIN32
+  // A takeover arrives on the ordered keyboard channel before typing. Repair
+  // stale holds first and never interpret a held lock key as a toggle request.
+  const auto& locks = action.keyboard_locks;
+  if (applied && !locks.Empty() && desired_keys.empty() &&
+      IsCurrentSessionUserDesktopActive()) {
+    // The input worker has no message loop. Refresh its input queue before
+    // reading the toggle bit, and leave a physical press alone.
+    MSG message{};
+    PeekMessageW(&message, nullptr, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE | PM_NOYIELD);
+    // Never synthesize a local shortcut such as Ctrl+Scroll Lock (Break).
+    for (int modifier : {VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN}) {
+      if (GetAsyncKeyState(modifier) < 0) return InputOutcome::applied;
+    }
+    const auto sync = [&](int vk, std::optional<bool> requested) {
+      if (!requested || GetAsyncKeyState(vk) < 0 ||
+          ((GetKeyState(vk) & 1) != 0) == *requested) return true;
+      const KeyboardKey key{vk};
+      if (!InjectRemoteKey(vk, true, 0, false)) return false;
+      pending_key_releases_.Supersede(key.Id());
+      if (!InjectRemoteKey(vk, false, 0, false)) {
+        // The next heartbeat or disconnect must retry only the release.
+        UpdatePressedKey(state.pressed_keys, key, true);
+        return false;
+      }
+      return true;
+    };
+    applied = sync(VK_CAPITAL, locks.caps) && sync(VK_NUMLOCK, locks.num) &&
+              sync(VK_SCROLL, locks.scroll);
+  }
+#endif
   return applied ? InputOutcome::applied : InputOutcome::failed;
 }
 
@@ -939,19 +1051,7 @@ uint64_t KeyboardController::RemotePointerModifierFlags(
     const std::string& remote_id) {
   std::lock_guard lock(remote_input_mutex_);
   const auto state = remote_states_.find(remote_id);
-  if (state == remote_states_.end() || state->second.pressed_keys.empty()) return 0;
-
-  const auto& held = state->second.pressed_keys;
-  CGEventFlags flags = 0;
-  for (const auto& pair : kMacModifierPairs) {
-    const auto& [left, right] = pair.sides;
-    // The macOS keyboard injector maps unsided Shift, Ctrl and Alt to the left key.
-    if (held.count({left.vk, false}) ||
-        (pair.generic_vk && held.count({pair.generic_vk, false})))
-      flags |= pair.aggregate | left.mask;
-    if (held.count({right.vk, false})) flags |= pair.aggregate | right.mask;
-  }
-  return flags;
+  return state == remote_states_.end() ? 0 : MacModifierFlags(state->second.pressed_keys);
 }
 #endif
 
@@ -1012,23 +1112,42 @@ void KeyboardController::CheckRemoteTimeouts() {
   ) {
     last_release_retry_tick_ = now;
     pending_key_releases_.RetryAll([this](const KeyboardKey& key) {
+#ifdef __APPLE__
+      return InjectRemoteKey(key.key_code, false, key.scan_code, key.extended);
+#else
       return owner_.devices_.SendKeyboardCommand(
           key.key_code, false, key.scan_code, key.extended);
+#endif
     });
   }
 
   // Keep the timeout decision and release under the same lock, so a fresh
   // heartbeat cannot arrive between selecting a stale peer and clearing it.
   for (auto it = remote_states_.begin(); it != remote_states_.end();) {
-    const auto& state = it->second;
-    if (state.keyboard_state_seen && !state.pressed_keys.empty() &&
-        state.last_seen_tick != 0 &&
-        now - state.last_seen_tick > kRemoteReleaseTimeoutMs) {
+    auto& state = it->second;
+    if (state.pressed_keys.empty() || now - state.last_seen_tick <= kRemoteReleaseTimeoutMs) {
+      ++it;
+      continue;
+    }
+    if (state.keyboard_state_seen) {
       const auto expired = it++;
       ReleaseRemotePressedKeysLocked(expired->first, "keyboard_heartbeat_timeout");
-    } else {
-      ++it;
+      continue;
     }
+#ifdef __APPLE__
+    // A peer that never sent a snapshot cannot reconcile a lost modifier up.
+    // Expire only its idle modifiers, preserving ordinary long presses.
+    state.last_seen_tick = now;
+    for (auto held = state.pressed_keys.begin(); held != state.pressed_keys.end();) {
+      const auto& key = held->second;
+      if (IsKeyboardModifier(key.key_code) &&
+          ApplyRemoteKey(it->first, state, {key.key_code, false, key.scan_code, key.extended}))
+        held = state.pressed_keys.erase(held);
+      else
+        ++held;
+    }
+#endif
+    ++it;
   }
 }
 

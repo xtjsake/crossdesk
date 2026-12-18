@@ -294,6 +294,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
                          {"y", action.m.y},
                          {"s", action.m.s},
                          {"flag", action.m.flag}};
+      if (action.mouse_click_compatibility && !action.m.relative && action.m.flag == MouseFlag::left_up)
+        object["mouse"]["compat_click"] = true;
       if ((action.m.flag == MouseFlag::wheel_vertical || action.m.flag == MouseFlag::wheel_horizontal)
           && action.m.wheel_delta != 0) {
         object["mouse"]["wheel_delta"] = action.m.wheel_delta;
@@ -335,8 +337,12 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
              {"scan_code", action.ks.pressed_keys[index].scan_code},
              {"extended", action.ks.pressed_keys[index].extended}});
       }
-      object["keyboard_state"] =
-          {{"seq", action.ks.seq}, {"pressed_keys", keys}};
+      auto& state = object["keyboard_state"];
+      state = {{"seq", action.ks.seq}, {"pressed_keys", keys}};
+      const auto& locks = action.keyboard_locks;
+      if (locks.caps) state["caps_lock"] = *locks.caps;
+      if (locks.num) state["num_lock"] = *locks.num;
+      if (locks.scroll) state["scroll_lock"] = *locks.scroll;
       break;
     }
     case ControlType::cursor_state:
@@ -366,6 +372,10 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
                      {"hotspot_x", image.hotspot_x}, {"hotspot_y", image.hotspot_y},
                      {"scale_factor", image.scale_factor}, {"encoding", "png"},
                      {"data", image.data}});
+      // Keep the PNG usable by peers with the original message size limit.
+      if (!image.and_xor_mask.empty() &&
+          image.and_xor_mask.size() <= kMaxCursorImageBase64 - image.data.size())
+        object["and_xor_mask"] = image.and_xor_mask;
       break;
     }
     case ControlType::video_codec_status:
@@ -442,6 +452,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"local_unlock_revision", action.ps.local_unlock_revision}};
       if (action.ps.physical_displays_off)
         object["privacy_status"]["physical_displays_off"] = true;
+      if (action.ps.supported && action.ps.lock_screen_supported)
+        object["privacy_status"]["lock_screen_supported"] = true;
       break;
     case ControlType::host_infomation: {
       json displays = json::array();
@@ -582,6 +594,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
           return false;
         output.m.wheel_delta = static_cast<int>(wheel_delta);
         output.m.relative = mouse.value("relative", false);
+        output.mouse_click_compatibility = !output.m.relative && output.m.flag == MouseFlag::left_up &&
+                                           mouse.value("compat_click", false);
         int64_t display = -1;
         if (mouse.contains("display") && (output.m.relative ||
             !ReadInteger(mouse, "display", 0, kMaxResolutionDisplays - 1, display))) return false;
@@ -610,11 +624,19 @@ bool RemoteAction::FromJson(const std::string& json_string,
         break;
       case ControlType::keyboard_state: {
         const auto& keyboard_state_object = object.at("keyboard_state");
+        output.keyboard_locks = {};
         output.ks.seq = keyboard_state_object.value("seq", 0u);
         output.ks.pressed_count = 0;
         const auto keys =
             keyboard_state_object.value("pressed_keys", json::array());
         if (!keys.is_array()) break;
+        const auto read_lock = [&](const char* name) -> std::optional<bool> {
+          auto it = keyboard_state_object.find(name);
+          if (it == keyboard_state_object.end() || !it->is_boolean()) return {};
+          return it->get<bool>();
+        };
+        output.keyboard_locks = {read_lock("caps_lock"), read_lock("num_lock"),
+                                 read_lock("scroll_lock")};
         const std::size_t count =
             std::min(keys.size(), kMaxKeyboardStateKeys);
         for (std::size_t index = 0; index < count; ++index) {
@@ -647,6 +669,10 @@ bool RemoteAction::FromJson(const std::string& json_string,
         image.scale_factor = object.value("scale_factor", 1.0f);
         image.data = object.at("data").get<std::string>();
         if (!ValidCursorImage(image)) return false;
+        const auto mask = object.find("and_xor_mask");
+        if (mask != object.end() && mask->is_string() &&
+            mask->get_ref<const std::string&>().size() <= kMaxCursorImageBase64 - image.data.size())
+          image.and_xor_mask = mask->get<std::string>();
         output.cursor_bitmap = std::move(image);
         break;
       }
@@ -823,6 +849,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.ps.remote_paused = status.at("remote_paused").get<bool>();
         output.ps.physical_displays_off = output.ps.state == PrivacyState::on &&
             status.value("physical_displays_off", json{}) == true;
+        output.ps.lock_screen_supported = output.ps.supported &&
+            status.value("lock_screen_supported", json{}) == true;
         output.ps.revision = status.at("revision").get<uint32_t>();
         output.ps.local_unlock_revision = 0;
         if (const auto event = status.find("local_unlock_revision"); event != status.end()) {

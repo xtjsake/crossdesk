@@ -40,6 +40,8 @@ struct ConfigCenter::IniStorage : CSimpleIniA {
   std::vector<StartingBitrateCorrection> invalid_start_bitrates;
   std::set<std::string> clipboard_disabled_devices;
   std::set<std::string> inverted_wheel_devices;
+  std::mutex mapping_mutex;
+  std::map<std::string, std::string> keyboard_mappings;
   nlohmann::json stream_window_sizes = nlohmann::json::object();
 };
 
@@ -237,10 +239,10 @@ int ConfigCenter::Load(LoadMode mode) {
     persist_config_migration = true;
   }
   direct_start_bitrate_bps_ = ReadStartingBitrate(
-      *ini_, section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps,
+      *ini_, section_, "direct_start_bitrate_bps", MiniRtcDefaultStartBitrateBps,
       &ini_->invalid_start_bitrates);
   relay_start_bitrate_bps_ = ReadStartingBitrate(
-      *ini_, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps,
+      *ini_, section_, "relay_start_bitrate_bps", MiniRtcDefaultStartBitrateBps,
       &ini_->invalid_start_bitrates);
   disable_receiver_padding_probing_ = ini_->GetBoolValue(
       section_, "disable_receiver_padding_probing",
@@ -338,13 +340,15 @@ int ConfigCenter::Load(LoadMode mode) {
 #endif
 #if defined(_WIN32) || defined(__APPLE__)
   // Older versions allowed both switches to be set. Display-off took precedence.
-  // Preserve the saved mode even if it is unavailable on this architecture.
-  // Switching to physical display-off requires the user's explicit selection.
+  // Never switch to display-off implicitly on Windows x86. On macOS 13, use
+  // a black cover for a profile that requests physical display isolation.
   auto privacy_mode = kPrivacyScreenModes[0];
-  if (ini_->GetBoolValue(section_, "privacy_display_off", false))
-    privacy_mode = PrivacyScreenMode::display_off;
-  else if (ini_->GetBoolValue(section_, "privacy_black_screen", false))
+  if (ini_->GetBoolValue(section_, "privacy_display_off", false)) {
+    privacy_mode = IsPrivacyScreenModeSupported(PrivacyScreenMode::display_off)
+                       ? PrivacyScreenMode::display_off : PrivacyScreenMode::black;
+  } else if (ini_->GetBoolValue(section_, "privacy_black_screen", false)) {
     privacy_mode = PrivacyScreenMode::black;
+  }
   privacy_screen_mode_.store(privacy_mode);
 #elif defined(__linux__) && !defined(__OHOS__)
   persist_config_migration |= ini_->Delete(section_, "privacy_black_screen");
@@ -379,6 +383,13 @@ int ConfigCenter::Load(LoadMode mode) {
   };
   ini_->clipboard_disabled_devices = read_devices("clipboard_disabled_devices");
   ini_->inverted_wheel_devices = read_devices("inverted_wheel_devices");
+  const auto profiles = nlohmann::json::parse(
+      ini_->GetValue(section_, "keyboard_mappings", "{}"), nullptr, false);
+  ini_->keyboard_mappings.clear();
+  if (profiles.is_object()) {
+    for (const auto& [scope, profile] : profiles.items())
+      if (profile.is_string()) ini_->keyboard_mappings.emplace(scope, profile.get<std::string>());
+  }
   swap_macos_ctrl_cmd_.store(
       ini_->GetBoolValue(section_, "swap_macos_ctrl_cmd", true));
 #ifdef _WIN32
@@ -636,9 +647,9 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const auto format = VideoFormatFromSetting(host.GetLongValue(
       section_, "video_encode_format", static_cast<long>(video_encode_format_)));
   const int direct_bps = ReadStartingBitrate(
-      host, section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps);
+      host, section_, "direct_start_bitrate_bps", MiniRtcDefaultStartBitrateBps);
   const int relay_bps = ReadStartingBitrate(
-      host, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps);
+      host, section_, "relay_start_bitrate_bps", MiniRtcDefaultStartBitrateBps);
   const bool disable_receiver_padding_probing = host.GetBoolValue(
       section_, "disable_receiver_padding_probing",
       kDefaultDisableReceiverPaddingProbing);
@@ -1276,6 +1287,23 @@ int ConfigCenter::SetDeviceClipboardSyncEnabled(const std::string& device, bool 
   if (StoreValues({{"clipboard_disabled_devices", nlohmann::json(disabled).dump()}}) != 0)
     return -1;
   ini_->clipboard_disabled_devices = std::move(disabled);
+  return 0;
+}
+
+std::optional<std::string> ConfigCenter::KeyboardMapping(const std::string& scope) const {
+  std::lock_guard lock(ini_->mapping_mutex);
+  const auto it = ini_->keyboard_mappings.find(scope);
+  if (it == ini_->keyboard_mappings.end()) return std::nullopt;
+  return it->second;
+}
+
+int ConfigCenter::SetKeyboardMapping(const std::string& scope, std::optional<std::string> profile) {
+  std::lock_guard lock(ini_->mapping_mutex);
+  auto next = ini_->keyboard_mappings;
+  if (profile) next[scope] = *profile;
+  else next.erase(scope);
+  if (StoreValues({{"keyboard_mappings", nlohmann::json(next).dump()}}) != 0) return -1;
+  ini_->keyboard_mappings = std::move(next);
   return 0;
 }
 

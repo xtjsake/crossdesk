@@ -21,6 +21,8 @@
 namespace crossdesk {
 namespace {
 constexpr wchar_t kIsolationEvent[] = L"Local\\CrossDesk.PrivacyIsolatedOutput";
+constexpr wchar_t kRestoreAllowed[] = L"Local\\CrossDesk.PrivacyRestoreAllowed";
+constexpr wchar_t kRenewRestoreHold[] = L"Local\\CrossDesk.PrivacyRenewRestoreHold";
 constexpr UINT32 kApplyPaths = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_VIRTUAL_MODE_AWARE;
 
 bool SameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO& a, const DISPLAYCONFIG_PATH_TARGET_INFO& b) {
@@ -371,6 +373,25 @@ PrivacyOutputState GetWindowsPrivacyOutputState() {
       ? PrivacyOutputState::isolated : PrivacyOutputState::transitioning;
 }
 
+std::shared_ptr<void> HoldWindowsPrivacyDisplayRestore() {
+  // The persistent host may be locking on behalf of the GUI that owns the guard.
+  HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, kRestoreAllowed);
+  if (!event) return {};
+  if (!ResetEvent(event)) {
+    CloseHandle(event);
+    return {};
+  }
+  return {event, [](HANDLE handle) {
+    SetEvent(handle);
+    CloseHandle(handle);
+  }};
+}
+
+bool RenewWindowsPrivacyDisplayRestoreHold() {
+  Handle renew{OpenEventW(EVENT_MODIFY_STATE, FALSE, kRenewRestoreHold)};
+  return renew.value && SetEvent(renew.value);
+}
+
 int RunWindowsPrivacyDisplayGuard(int argc, char** argv) {
   if (argc != 5) return ERROR_INVALID_PARAMETER;
   HANDLE watched[] = {ParseHandle(argv[2]), ParseHandle(argv[3])};
@@ -383,6 +404,10 @@ int RunWindowsPrivacyDisplayGuard(int argc, char** argv) {
   if (!original.Read()) return ERROR_BAD_CONFIGURATION;
   Handle state{CreateEventW(nullptr, TRUE, FALSE, kIsolationEvent)};
   if (!state.value || GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
+  Handle restore{CreateEventW(nullptr, TRUE, TRUE, kRestoreAllowed)};
+  if (!restore.value || GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
+  Handle renew{CreateEventW(nullptr, FALSE, FALSE, kRenewRestoreHold)};
+  if (!renew.value || GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
   ScopedWindowsPhysicalCoordinates coordinates;
   std::vector<MaximizedWindow> maximized;
   if (coordinates.active())
@@ -397,6 +422,17 @@ int RunWindowsPrivacyDisplayGuard(int argc, char** argv) {
   if (!layout_changed && !display.NeedsRelease()) return result;
   ResetEvent(state.value);
   SetEvent(watched[1]);
+  // Reattaching a live physical path exposes the lock screen. Only a lock
+  // disconnect holds this gate. A live runtime can renew the hold while the
+  // locked console is idle. Either owner can exit without stranding the output.
+  if (result == ERROR_SUCCESS) {
+    HANDLE resume[] = {watched[0], restore.value, renew.value};
+    auto wait = WaitForMultipleObjects(3, resume, FALSE, 14000);
+    while (wait == WAIT_OBJECT_0 + 2)
+      wait = WaitForMultipleObjects(3, resume, FALSE, 3000);
+    if (wait == WAIT_TIMEOUT)
+      LOG_WARN("Privacy display: restore hold timed out; restoring outputs");
+  }
   // Release an owned IDD while the driver can still enumerate it as attached.
   // Its removal may change the default monitor. Reapply the saved topology last.
   display.Release();
