@@ -57,11 +57,12 @@ int main() {
     auto& ctx = *static_cast<Context*>(data);
     ctx.queue.Push({code, down, scan, extended, false, ctx.controller.CapturedCapsLock()});
   };
-  auto capture = [&](CGEventType type, CGKeyCode code, CGEventFlags flags) {
+  auto capture = [&](CGEventType type, CGKeyCode code, CGEventFlags flags, bool physical = false) {
     auto event = CGEventCreateKeyboardEvent(nullptr, code, type != kCGEventKeyUp);
     if (!event) return false;
     CGEventSetType(event, type);
     CGEventSetFlags(event, flags);
+    if (physical) CGEventSetIntegerValueField(event, kCGEventSourceUnixProcessID, 0);
     const bool consumed = eventCallback(nullptr, type, event, &controller) == nullptr;
     CFRelease(event);
     return consumed;
@@ -83,11 +84,19 @@ int main() {
     return true;
   };
 
+  // An input-source switch briefly sets AlphaShift, then clears it. It must
+  // not toggle the peer's lock, even after the hold delay has passed.
+  bool ok = capture(kCGEventFlagsChanged, kVK_CapsLock, kCGEventFlagMaskAlphaShift, true);
+  ok &= capture(kCGEventFlagsChanged, kVK_CapsLock, 0, true);
+  controller.FlushPendingCapsLock(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+  ok &= Expect(queue.Drain().events.empty() && controller.CapturedCapsLock() == false,
+               "Switching input sources must not forward a transient lock");
+
   // Both presses arrive before the first one is drained. Leave the host's
   // simulated session stuck on, with its HID readback stuck off.
   session_locked = true;
-  bool ok = capture(kCGEventFlagsChanged, kVK_CapsLock, kCGEventFlagMaskAlphaShift);
-  ok &= capture(kCGEventKeyDown, kVK_ANSI_A, kCGEventFlagMaskAlphaShift);
+  ok &= capture(kCGEventFlagsChanged, kVK_CapsLock, kCGEventFlagMaskAlphaShift, true);
+  ok &= capture(kCGEventKeyDown, kVK_ANSI_A, kCGEventFlagMaskAlphaShift, true);
   ok &= capture(kCGEventKeyUp, kVK_ANSI_A, kCGEventFlagMaskAlphaShift);
   ok &= capture(kCGEventFlagsChanged, kVK_CapsLock, 0);
   ok &= capture(kCGEventFlagsChanged, kVK_CapsLock, 0);
@@ -104,7 +113,7 @@ int main() {
 
   // If the off transition was lost, a physical key must still correct the flags.
   ok &= capture(kCGEventFlagsChanged, kVK_CapsLock, kCGEventFlagMaskAlphaShift);
-  ok &= capture(kCGEventKeyDown, kVK_ANSI_A, kCGEventFlagMaskShift);
+  ok &= capture(kCGEventKeyDown, kVK_ANSI_A, kCGEventFlagMaskShift, true);
   ok &= deliver();
   ok &= Expect(!posted.empty() && (posted.back().flags & kCGEventFlagMaskShift) &&
                !(posted.back().flags & kCGEventFlagMaskAlphaShift),

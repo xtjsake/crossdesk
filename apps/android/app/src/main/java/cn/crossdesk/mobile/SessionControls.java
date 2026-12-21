@@ -78,7 +78,7 @@ final class SessionControls extends FrameLayout {
     }
     private String menuPage="controls";
     private RemoteNetworkStatistics.Snapshot network=new RemoteNetworkStatistics().snapshot(0);
-    private RemoteVideoSettings settings=new RemoteVideoSettings();
+    private RemoteVideoSettings settings=new RemoteVideoSettings(1);
     private final java.util.List<SettingRow> settingRows=new java.util.ArrayList<>();
     private TextView[][] trafficCells;
     private LinearLayout[] trafficRows;
@@ -90,6 +90,14 @@ final class SessionControls extends FrameLayout {
     private boolean orbDockedLeft, orbDragging, orbPressed, orbHovered, orbIdle;
     private float orbDragX, orbY;
     private final Runnable hideIdleOrb = () -> setOrbIdle(true);
+
+    // Android dispatches mouse button events separately from the DOWN/UP handled by local controls.
+    private static final OnGenericMotionListener CONSUME_MOUSE_BUTTONS = (v, event) -> {
+        int action = event.getActionMasked();
+        return (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE)
+                && RemoteVideoView.isMouse(event);
+    };
+
     SessionControls(Context context,MobileUi ui,IntConsumer keyboardInsetChanged,Actions actions){
         super(context);this.ui=ui;this.actions=actions;
         this.keyboardInsetChanged = keyboardInsetChanged;
@@ -140,6 +148,7 @@ final class SessionControls extends FrameLayout {
         ImageView brand=new ImageView(context);brand.setImageResource(R.drawable.mobile_brand);brand.setScaleType(ImageView.ScaleType.CENTER_CROP);brand.setBackground(ui.background(Color.WHITE,23));brand.setClipToOutline(true);brand.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         orbFace.addView(brand, new LayoutParams(ui.dp(46), ui.dp(46), Gravity.CENTER));
         drag(orb,orb,()->{if(menu==null)openMenu("controls");else closeMenu();});
+        orb.setOnGenericMotionListener(CONSUME_MOUSE_BUTTONS);
         orbY = ui.dp(17);
         orb.setOnHoverListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER ||
@@ -407,9 +416,11 @@ final class SessionControls extends FrameLayout {
         cancelMouseInput();
         closeMenu(false);menuPage=page;
         shield=new View(getContext());
+        shield.setOnGenericMotionListener(CONSUME_MOUSE_BUTTONS);
         shield.setOnClickListener(v->closeMenu());addView(shield,new LayoutParams(-1,-1));
         menu=ui.column();menu.setPadding(ui.dp(12),ui.dp(12),ui.dp(12),ui.dp(12));ui.card(menu,18);menu.setElevation(ui.dp(12));
         menu.setClickable(true);
+        menu.setOnGenericMotionListener(CONSUME_MOUSE_BUTTONS);
         menu.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout header=ui.row();
         if (!page.equals("controls")) {
@@ -544,8 +555,8 @@ final class SessionControls extends FrameLayout {
             resolutionButton=ui.action("",ui.ink,this::chooseResolution);resolutionButton.setTextSize(13);resolutionButton.setBackground(ui.background(ui.dark?ui.control:0xFFF0F0F2,7));body.addView(resolutionButton,ui.size(-1,34));
             resolutionFeedback=ui.text("",12,false);resolutionFeedback.setTextColor(ui.secondary);resolutionFeedback.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(resolutionFeedback);ui.gap(body,12);renderResolutions();
             settingRows.add(new SettingRow(body,0,L10n.tr("画面质量"),new String[]{L10n.tr("低"),L10n.tr("中"),L10n.tr("高")},new int[]{0,1,2}));ui.gap(body,12);
-            settingRows.add(new SettingRow(body,1,L10n.tr("画面采集帧率"),new String[]{"30 fps","60 fps","120 fps","144 fps"},new int[]{30,60,120,144}));
-            renderVideoSettings();
+            settingRows.add(new SettingRow(body,1,L10n.tr("画面采集帧率"),new String[]{"30 fps","60 fps","120 fps","144 fps"},new int[]{30,60,120,144}));ui.gap(body,12);
+            settingRows.add(new SettingRow(body,2,L10n.tr("画面偏好"),RemoteVideoSettings.preferences(),new int[]{0,1,2}));renderVideoSettings();
         }
         if (!filePage) {
             ui.gap(menu, 9);
@@ -600,7 +611,7 @@ final class SessionControls extends FrameLayout {
         }
         int selectionIndex(){
             if (!settings.pending && settings.appliedRequestId < 0) return -1;
-            int selected=field==0?settings.selection.quality:settings.selection.frameRate;
+            int selected=field==0?settings.selection.quality:field==1?settings.selection.frameRate:settings.selection.preference;
             for(int i=0;i<values.length;i++)if(values[i]==selected)return i;return 0;
         }
         void render(){
