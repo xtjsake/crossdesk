@@ -384,6 +384,9 @@ jobs:
           if [[ "$MAC_RUSTDESK_DESKTOP" == true ]]; then
             options+=("--CROSSDESK_UPDATE_PUBLIC_KEY=$(cat scripts/rustdesk/update.pub)")
           fi
+          if [[ "$MAC_RUSTDESK_HOST" == true ]]; then
+            options+=("--CROSSDESK_HOST_CERT_SHA256=$(cat scripts/rustdesk/macos-cert.sha256)")
+          fi
           xmake f "${options[@]}" --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --CROSSDESK_RUSTDESK_HOST=${MAC_RUSTDESK_HOST} --CROSSDESK_RUSTDESK_DESKTOP=${MAC_RUSTDESK_DESKTOP} --CROSSDESK_RUSTDESK_DISPLAY_VERSION="${RUSTDESK_DISPLAY_VERSION:-}" -vyD
 
       - *save-desktop-packages

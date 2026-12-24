@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <iostream>
+#include <stdexcept>
 #include <string_view>
 #include <thread>
 #include <unistd.h>
@@ -29,33 +30,94 @@ int Usage(int code) {
   --autostart-on / --autostart-off  开启或关闭登录自启
   --restart-on / --restart-off      开启或关闭异常重启
   --clipboard-on / --clipboard-off  开启或关闭剪贴板同步
-  --download-on / --download-off    开启或关闭更新包自动下载
-  --check-update      检查 Host 更新
-  --install-update    退出 Host 后确认安装更新，需要管理员授权
+  --check-update [PKG]    手动检查线上更新或验证本地包
+  --install-update [PKG]  确认并授权后安装，自动重启 Host
+  仅手动更新。本地更新需同目录下的 <PKG>.update.json 签名文件。
 )";
   return code;
 }
 
-int Update(ConfigCenter& config, const std::filesystem::path& cache, bool install) {
-  const auto proxy = config.GetUpdateProxy();
-  const auto response = CheckUpdateViaProxy(proxy);
-  const auto* latest = std::get_if<VersionInfo>(&response);
-  if (!latest) {
-    std::cerr << "未获取到有效的 Host 签名清单。\n";
+int Update(ConfigCenter& config, const std::filesystem::path& cache, bool install,
+           const std::filesystem::path& package) {
+  namespace fs = std::filesystem;
+  using namespace std::chrono_literals;
+  std::string version, envelope;
+  HttpProxyRoute proxy;
+  if (package.empty()) {
+    proxy = config.GetUpdateProxy();
+    const auto response = CheckUpdateViaProxy(proxy);
+    const auto* latest = std::get_if<VersionInfo>(&response);
+    if (!latest) {
+      std::cerr << "未获取到有效的 Host 签名清单。也可指定本地 PKG 和同目录签名文件。\n";
+      return 1;
+    }
+    version = latest->version;
+    envelope = latest->update_envelope;
+  } else {
+    try {
+      auto metadata = package;
+      metadata += ".update.json";
+      if (!fs::is_regular_file(fs::symlink_status(package)) ||
+          !fs::is_regular_file(fs::symlink_status(metadata)))
+        throw std::runtime_error("Missing update files");
+      envelope = updater::ReadText(metadata);
+      const auto artifact = updater::VerifyEnvelope(envelope, updater::PublicKey(),
+          updater::PlatformKey(updater::ExecutablePath()), "0.0.0");
+      if (package.filename() != artifact.filename) throw std::runtime_error("Wrong filename");
+      updater::VerifyPackage(package, artifact);
+      version = artifact.version;
+    } catch (const std::exception&) {
+      std::cerr << "本地 Host 更新校验失败，请检查 PKG 和同名 .pkg.update.json 文件。\n";
+      return 1;
+    }
+  }
+  std::cout << "当前版本 " << updater::BuildVersion() << "，候选版本 " << version << '\n';
+  if (!IsNewerVersion(updater::BuildVersion(), version)) {
+    std::cout << "版本未提高，不安装。\n";
+    return install && !package.empty() ? 1 : 0;
+  }
+  if (!install) return 0;
+
+  // Serialize CLI updates independently of the live Host's client/launcher leases.
+  // The privileged helper holds the maintenance lock before we request a stop.
+  platform::SingleInstanceGuard update(kHostControl);
+  std::string error;
+  if (update.TryAcquire(platform::InstanceRole::kLauncher, error) != platform::InstanceResult::kAcquired) {
+    std::cerr << "无法独占更新任务，请稍后重试。\n";
     return 1;
   }
-  std::cout << "当前版本 " << updater::BuildVersion() << "，Host 最新版本 " << latest->version << '\n';
-  if (!install || !IsNewerVersion(updater::BuildVersion(), latest->version)) return 0;
   updater::Controller controller(cache);
-  if (!controller.Available(latest->update_envelope, latest->version)) return 1;
-  if (!isatty(STDIN_FILENO)) return 1;
-  std::cerr << "安装后会重新启动 Host。确认安装？[y/N] ";
+  if (!controller.Available(envelope, version)) {
+    std::cerr << "无法更新，请检查安装位置和版本。\n";
+    return 1;
+  }
+  if (!isatty(STDIN_FILENO)) {
+    std::cerr << "请在交互终端确认安装。\n";
+    return 1;
+  }
+  std::cerr << "安装将中断远控和文件传输，并重新启动 Host。确认安装？[y/N] ";
   std::string answer;
   if (!std::getline(std::cin, answer) || (answer != "y" && answer != "Y")) return 1;
-  controller.Start(latest->update_envelope, proxy);
+  controller.Start(envelope, proxy, package);
   while (controller.busy()) {
-    if (controller.Poll()) return 0;  // Release instance locks for the verified helper.
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    controller.Poll(false);
+    if (controller.ReadyToCommit()) {
+      platform::SingleInstanceGuard host(kHostControl);
+      const auto state = host.TryAcquire(platform::InstanceRole::kClient, error);
+      if (state == platform::InstanceResult::kError ||
+          (state == platform::InstanceResult::kAlreadyRunning &&
+           !platform::RequestInstanceActivation(error, kHostControl))) {
+        controller.Cancel();
+        std::cerr << "无法正常停止 Host，已取消更新。\n";
+        return 1;
+      }
+      if (controller.Poll(true)) {
+        std::cout << "已交给系统安装，完成后请用 --status 确认版本和运行状态。\n";
+        return 0;
+      }
+      break;
+    }
+    std::this_thread::sleep_for(100ms);
   }
   std::cerr << "更新准备失败或已取消。\n";
   return 1;
@@ -65,18 +127,22 @@ int Run(int argc, char** argv) {
   using namespace platform;
   const std::string_view command = argc > 1 ? argv[1] : "--headless";
   if (command == kMacDaemonArgument) return RunMacRuntimeDaemon(argc, argv);
-  if (argc > 2) return Usage(2);
+  const bool update = command == "--install-update" || command == "--check-update";
+  if (argc > 2 && (!update || argc != 3 || !argv[2][0] || argv[2][0] == '-')) return Usage(2);
   if (command == "--help" || command == "--headless-help") return Usage(0);
   const bool run = command == "--headless" || command == "--autostart";
   const bool setup = command == "--setup";
   const bool login = command == "--autostart-on" || command == "--autostart-off";
   const bool restart = command == "--restart-on" || command == "--restart-off";
   const bool clipboard = command == "--clipboard-on" || command == "--clipboard-off";
-  const bool download = command == "--download-on" || command == "--download-off";
-  const bool preference = login || restart || clipboard || download;
+  if (command == "--download-off" || command == "--download-on") {
+    std::cerr << "Host 仅支持手动更新，自动检查和下载已关闭。\n";
+    return command == "--download-off" ? 0 : 2;
+  }
+  const bool preference = login || restart || clipboard;
   if (!run && !setup && !preference && command != "--stop" &&
-      command != "--status" && command != "--headless-check" && command != "--check-update" &&
-      command != "--install-update" && command != "--autostart-migrate") return Usage(2);
+      command != "--status" && command != "--headless-check" && !update &&
+      command != "--autostart-migrate") return Usage(2);
   if (!geteuid()) {
     std::cerr << "请使用已登录桌面的普通用户运行 RustDesk Host。\n";
     return 1;
@@ -105,10 +171,9 @@ int Run(int argc, char** argv) {
         return 1;
       }
       std::cout << " restart=" << config.IsEnableDaemon()
-                << " clipboard=" << config.IsClipboardSyncEnabled()
-                << " download=" << config.AutoDownloadUpdates();
+                << " clipboard=" << config.IsClipboardSyncEnabled();
     }
-    std::cout << '\n';
+    std::cout << " download=0 updates=manual\n";
     return 0;
   }
   SingleInstanceGuard client, launcher;
@@ -119,16 +184,20 @@ int Run(int argc, char** argv) {
         profile.string(), lease == InstanceResult::kAlreadyRunning) ? 0 : 1;
   }
   if (updater::MaintenanceActive(updater::ExecutablePath())) return 1;
-  if (command == "--check-update") {
+  if (update) {
     ConfigCenter config(profile, ConfigCenter::LoadMode::ReadOnly);
-    return Update(config, cache, false);
+    if (!config.LoadedFromFile() && std::filesystem::exists(profile)) {
+      std::cerr << "配置读取失败。\n";
+      return 1;
+    }
+    return Update(config, cache, command == "--install-update", argc == 3 ? argv[2] : "");
   }
   if (launcher.TryAcquire(InstanceRole::kLauncher, error) != InstanceResult::kAcquired ||
       client.TryAcquire(InstanceRole::kClient, error) != InstanceResult::kAcquired) {
     std::cerr << "请先完全退出桌面版，或使用 --stop 停止 Host。\n";
     return 1;
   }
-  if (preference || command == "--install-update") {
+  if (preference) {
     if (!std::filesystem::is_regular_file(profile)) {
       std::cerr << "尚未配置设备，请先执行 --setup。\n";
       return 1;
@@ -138,13 +207,11 @@ int Run(int argc, char** argv) {
       std::cerr << "配置读取失败，已保留原配置。\n";
       return 1;
     }
-    if (command == "--install-update") return Update(config, cache, true);
     const bool enable = command.ends_with("-on");
     int result;
     if (login) result = config.SetAutostart(enable);
     else if (restart) result = config.SetDaemon(enable);
-    else if (clipboard) result = config.SetClipboardSyncEnabled(enable);
-    else result = config.SetUpdatePreferences(enable, config.AutoInstallUpdates());
+    else result = config.SetClipboardSyncEnabled(enable);
     if (result != 0) std::cerr << "未能更改配置。\n";
     return result == 0 ? 0 : 1;
   }

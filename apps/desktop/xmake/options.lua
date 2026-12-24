@@ -28,6 +28,11 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
     option_end()
 
+    option("CROSSDESK_HOST_CERT_SHA256")
+        set_showmenu(true)
+        set_description("Pinned SHA-256 of the macOS Host signing certificate")
+    option_end()
+
     option("CROSSDESK_RUSTDESK_HOST")
         set_default(false)
         set_showmenu(true)

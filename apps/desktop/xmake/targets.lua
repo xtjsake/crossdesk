@@ -703,6 +703,13 @@ function setup_targets()
         else
             add_files("apps/desktop/src/platform/common/updater_posix.cpp")
             if is_os("macosx") then
+                if host then
+                    local pin = get_config("CROSSDESK_HOST_CERT_SHA256") or ""
+                    if #pin ~= 64 or not pin:match("^[0-9a-f]+$") then
+                        raise("Set CROSSDESK_HOST_CERT_SHA256 from scripts/rustdesk/macos-cert.sha256")
+                    end
+                    add_defines("CROSSDESK_HOST_CERT_SHA256=\"" .. pin .. "\"")
+                end
                 add_files("apps/desktop/src/platform/macos/updater/*.cpp")
                 add_syslinks("proc", {public = true})
                 add_frameworks("Security", "CoreFoundation", {public = true})

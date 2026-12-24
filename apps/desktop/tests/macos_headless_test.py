@@ -26,6 +26,12 @@ def test_startup(binary, home):
     expect(2, "--headless-check", "--headless", "--autostart")
     expect(2, "--headless-check", "--child", "--headless-check")
     expect(0, "stopped", "--status")
+    expect(0, "download=0 updates=manual", "--status")
+    expect(2, "仅支持手动更新", "--download-on")
+    expect(0, "仅支持手动更新", "--download-off")
+    expect(2, "--install-update", "--install-update", "")
+    expect(2, "--install-update", "--check-update", "--autostart")
+    expect(2, "--install-update", "--install-update", "one", "two")
     expect(1, "交互终端", "--setup")
     expect(1, "完成设备配置")
     expect(1, "完成设备配置", "--autostart")
@@ -52,9 +58,26 @@ def test_startup(binary, home):
     if config.read_text() != original:
         raise AssertionError("Changing preferences replaced an unreadable profile")
 
+    # Upgrading from a profile with both desktop preferences enabled must
+    # leave those preferences intact and still disable all Host auto-updates.
+    original += "auto_download_updates=true\nauto_install_updates=true\n"
+    config.write_text(original)
+    expect(0, "download=0 updates=manual", "--status")
+    expect(0, "仅支持手动更新", "--download-off")
+    expect(2, "仅支持手动更新", "--download-on")
+    package = home / "invalid.pkg"
+    package.write_bytes(b"invalid")
+    for option in ("--check-update", "--install-update"):
+        expect(1, "本地 Host 更新校验失败", option, package)
+    (home / "invalid.pkg.update.json").write_text('{"payload":"invalid","signature":""}')
+    for option in ("--check-update", "--install-update"):
+        expect(1, "本地 Host 更新校验失败", option, package)
+    if config.read_text() != original or set(cache.iterdir()) != {config}:
+        raise AssertionError("Manual updates modified configuration or downloaded a fallback package")
+
     agent = home / "Library/LaunchAgents/CrossDesk.plist"
     for switch, value in [("on", 1), ("off", 0)]:
-        for option in ("autostart", "restart", "clipboard", "download"):
+        for option in ("autostart", "restart", "clipboard"):
             expect(0, "", f"--{option}-{switch}")
             expect(0, f"{option}={value}", "--status")
         if value:

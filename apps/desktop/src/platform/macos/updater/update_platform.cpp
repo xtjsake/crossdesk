@@ -1,5 +1,8 @@
 #include "updater/update_platform.h"
 
+#ifdef CROSSDESK_RUSTDESK_HOST
+#include <Security/Security.h>
+#endif
 #include <copyfile.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
@@ -39,13 +42,66 @@ constexpr auto kVersionKey = "CFBundleVersion";
 constexpr auto kProductName = "CrossDesk";
 #endif
 
-bool VerifiedBundle(const fs::path& bundle, const std::string& version) {
+#ifdef CROSSDESK_RUSTDESK_HOST
+// A valid bundle identifier alone is insufficient for retaining macOS grants.
+// Pin the signing leaf on both executables and compare the application's
+// designated requirement with the verified backup before accepting replacement.
+bool HostSigner(const fs::path& path, std::string* requirement = nullptr) {
+  const auto name = path.string();
+  CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr,
+      reinterpret_cast<const UInt8*>(name.data()), name.size(), requirement != nullptr);
+  if (!url) return false;
+  SecStaticCodeRef code = nullptr;
+  const auto status = SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, &code);
+  CFRelease(url);
+  if (status != errSecSuccess) return false;
+  CFDictionaryRef info = nullptr;
+  bool valid = false;
+  if (SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info) == errSecSuccess) {
+    auto certs = static_cast<CFArrayRef>(CFDictionaryGetValue(info, kSecCodeInfoCertificates));
+    if (certs && CFArrayGetCount(certs)) {
+      auto leaf = (SecCertificateRef)CFArrayGetValueAtIndex(certs, 0);
+      if (auto der = SecCertificateCopyData(leaf)) {
+        valid = Sha256(std::string(reinterpret_cast<const char*>(CFDataGetBytePtr(der)),
+                                   CFDataGetLength(der))) == CROSSDESK_HOST_CERT_SHA256;
+        CFRelease(der);
+      }
+    }
+    CFRelease(info);
+  }
+  if (valid && requirement) {
+    SecRequirementRef dr = nullptr;
+    valid = SecCodeCopyDesignatedRequirement(code, kSecCSDefaultFlags, &dr) == errSecSuccess;
+    if (valid) {
+      CFDataRef data = nullptr;
+      valid = SecRequirementCopyData(dr, kSecCSDefaultFlags, &data) == errSecSuccess;
+      if (valid) {
+        requirement->assign(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
+        CFRelease(data);
+      }
+      CFRelease(dr);
+    }
+  }
+  CFRelease(code);
+  return valid;
+}
+#endif
+
+bool VerifiedBundle(const fs::path& bundle, const std::string& version,
+                    std::string* requirement = nullptr) {
   try {
     const auto contents = bundle / "Contents";
     if (!fs::is_directory(fs::symlink_status(bundle))) return false;
     if (!InstalledExecutable(contents / "MacOS" / "CrossDesk") ||
         !InstalledExecutable(contents / "MacOS" / "crossdesk_updater")) return false;
 #ifdef CROSSDESK_RUSTDESK_HOST
+    std::string current;
+    if (!HostSigner(bundle, &current) || current.empty() ||
+        !HostSigner(contents / "MacOS" / "crossdesk_updater")) return false;
+    if (requirement) {
+      if (!requirement->empty() && *requirement != current) return false;
+      *requirement = current;
+    }
     std::string kind;
     if (Run("/usr/bin/plutil", {"-extract", "RustDeskVariant", "raw", "-o", "-",
                                 (contents / "Info.plist").string()}, &kind) != 0 ||
@@ -70,8 +126,12 @@ fs::path ExecutablePath() {
   return fs::canonical(buffer.data());
 }
 bool SupportedInstallation(const fs::path& application) {
+#ifdef CROSSDESK_RUSTDESK_HOST
+  return application == kBrandedApplication && fs::is_regular_file(HelperPath(application));
+#else
   return (application == kLegacyApplication || application == kBrandedApplication) &&
          fs::is_regular_file(HelperPath(application));
+#endif
 }
 int RunElevated(const fs::path& executable, const fs::path& job) {
   // osascript maps all shell errors to exit 1. Return only the helper's exit
@@ -119,7 +179,8 @@ InstallResult InstallPackage(const fs::path& package, const fs::path& applicatio
   const auto bundle = application.parent_path().parent_path().parent_path();
   auto previous = BuildVersion();
   if (!previous.empty() && previous.front() == 'v') previous.erase(0, 1);
-  if (!VerifiedBundle(bundle, previous)) return InstallResult::kRepairRequired;
+  std::string requirement;
+  if (!VerifiedBundle(bundle, previous, &requirement)) return InstallResult::kRepairRequired;
 
   // Keep a private, same-volume copy outside the disposable package stage.
   // copyfile clones individual files when possible and copies them otherwise.
@@ -129,25 +190,25 @@ InstallResult InstallPackage(const fs::path& package, const fs::path& applicatio
   std::error_code ignored;
   if (copyfile(bundle.c_str(), backup.c_str(), nullptr,
                COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE | COPYFILE_NOFOLLOW) != 0 ||
-      !VerifiedBundle(backup, previous)) {
+      !VerifiedBundle(backup, previous, &requirement)) {
     fs::remove_all(work, ignored);
     return InstallResult::kNotStarted;
   }
 
   const int code = Run("/usr/sbin/installer", {"-pkg", package.string(), "-target", "/"});
-  if (code == 0 && VerifiedBundle(bundle, artifact.version)) {
+  if (code == 0 && VerifiedBundle(bundle, artifact.version, &requirement)) {
     fs::remove_all(work, ignored);
     return InstallResult::kInstalled;
   }
-  if (!VerifiedBundle(bundle, previous)) {
+  if (!VerifiedBundle(bundle, previous, &requirement)) {
     // Never remove a live bundle to make room for the backup. If the installer
     // removed it, restore only into the still-vacant destination.
     const auto target = fs::symlink_status(bundle);
     const auto flags = fs::exists(target) ? RENAME_SWAP : RENAME_EXCL;
     if ((fs::exists(target) && !fs::is_directory(target)) ||
-        !VerifiedBundle(backup, previous) ||
+        !VerifiedBundle(backup, previous, &requirement) ||
         renamex_np(backup.c_str(), bundle.c_str(), flags) != 0 ||
-        !VerifiedBundle(bundle, previous)) return InstallResult::kRepairRequired;
+        !VerifiedBundle(bundle, previous, &requirement)) return InstallResult::kRepairRequired;
   }
   fs::remove_all(work, ignored);
   return InstallResult::kVerifiedAfterFailure;

@@ -33,7 +33,10 @@ class Controller {
   ~Controller();
   bool Supported() const;
   bool Available(const std::string& envelope, const std::string& version) const;
-  void Start(const std::string& envelope, HttpProxyRoute proxy = {});
+  void Start(const std::string& envelope, HttpProxyRoute proxy = {}, fs::path local_package = {});
+  bool ReadyToCommit() const {
+    return state_ == State::Preparing && !job_.empty() && fs::is_directory(job_ / "ready");
+  }
   // Call before Poll, including while downloading or awaiting authorization.
   // A null candidate withdraws permission for an automatic job only.
   bool ScheduleAutomatic(const std::string* envelope, AutomaticUpdate options,
@@ -57,8 +60,9 @@ class Controller {
   bool busy() const { return state_ == State::Downloading || state_ == State::Preparing; }
  private:
   enum class Action { Download, IdleInstall, ManualInstall };
-  void Begin(Action action, const std::string& envelope, HttpProxyRoute proxy);
+  void Begin(Action action, const std::string& envelope, HttpProxyRoute proxy, fs::path local_package = {});
   fs::path cache_, job_;
+  bool using_local_package_ = false;
   State state_ = State::Idle;
   Action action_ = Action::ManualInstall;
   std::string error_;

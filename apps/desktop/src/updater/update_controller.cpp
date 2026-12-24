@@ -161,11 +161,13 @@ bool Controller::ScheduleAutomatic(const std::string* envelope, AutomaticUpdate 
   Begin(Action::IdleInstall, *envelope, proxy());
   return false;
 }
-void Controller::Start(const std::string& envelope, HttpProxyRoute proxy) {
+void Controller::Start(const std::string& envelope, HttpProxyRoute proxy, fs::path local_package) {
   if (!busy() && state_ != State::Ready)
-    Begin(Action::ManualInstall, envelope, std::move(proxy));
+    Begin(Action::ManualInstall, envelope, std::move(proxy), std::move(local_package));
 }
-void Controller::Begin(Action action, const std::string& envelope, HttpProxyRoute proxy) {
+void Controller::Begin(Action action, const std::string& envelope, HttpProxyRoute proxy,
+                       fs::path local_package) {
+  using_local_package_ = !local_package.empty();
   if (action != Action::Download || state_ != State::WaitingToRetry) retry_step_ = 0;
   if (state_ != State::WaitingToRetry || candidate_ != envelope) progress_ = 0;
   candidate_ = envelope;
@@ -178,12 +180,15 @@ void Controller::Begin(Action action, const std::string& envelope, HttpProxyRout
   state_ = state_ == State::Downloaded ? State::Preparing : State::Downloading;
   job_.clear();
   try {
-    pending_ = std::async(std::launch::async, [this, action, envelope, proxy = std::move(proxy)] {
+    pending_ = std::async(std::launch::async, [this, action, envelope, proxy = std::move(proxy),
+                                               local_package = std::move(local_package)] {
       const auto application = ExecutablePath();
       if (!SupportedInstallation(application)) throw std::runtime_error("Unsupported installation");
       const auto artifact = VerifyEnvelope(envelope, PublicKey(), PlatformKey(application), BuildVersion());
-      const auto package = cache_ / "updates" / "package";
-      PreparePackage(package, artifact, progress_, verifying_, cancel_, proxy);
+      // Offline installs never fetch a replacement or delete an unrelated cached download.
+      // CopyPackage verifies the private staged copy against the signed artifact.
+      const auto package = local_package.empty() ? cache_ / "updates" / "package" : local_package;
+      if (local_package.empty()) PreparePackage(package, artifact, progress_, verifying_, cancel_, proxy);
       if (cancel_) throw std::runtime_error("Update cancelled");
       if (action == Action::Download) {
         return fs::path{};  // No request, helper, or system authorization.
@@ -259,7 +264,7 @@ bool Controller::Poll(bool allow_commit, Clock::time_point now) {
       // Cache cleanup must not turn a committed installation into a failure.
       try {
         const auto directory = cache_ / "updates";
-        if (fs::exists(directory)) {
+        if (!using_local_package_ && fs::exists(directory)) {
           private_file::EnsureDirectory(directory);
           fs::remove(directory / "package");
         }

@@ -4,8 +4,6 @@
 #include "platform/instance_activation.h"
 #include "platform/macos/runtime_daemon.h"
 #include "updater/update_controller.h"
-#include "version_checker/update_checker.h"
-#include "rd_log.h"
 #endif
 #include "filesystem_utf8.h"
 
@@ -126,9 +124,6 @@ int MacHost::Run(HostMode mode) {
   platform::InstanceActivationReceiver stop(kHostControl);
   if (!stop.Start(error)) return Fail("无法创建当前用户的停止命令入口。");
   auto& watcher = platform::MacRuntimeDaemon::Instance();
-  UpdateChecker checker(updater::BuildVersion(),
-                        [this] { return CheckUpdateViaProxy(config_center_->GetUpdateProxy()); });
-  updater::Controller updates(cache);
 #endif
   struct sigaction action{};
   action.sa_handler = RequestStop;
@@ -150,7 +145,8 @@ int MacHost::Run(HostMode mode) {
 #ifdef CROSSDESK_RUSTDESK_HOST
     else if (!watcher.SetEnabled(config_center_->IsEnableDaemon(), error))
       result = Fail("异常重启监控启动失败。");
-    if (!result) updates.ConfirmStartup();
+    // Acknowledge a previous manual install locally. Never schedule network checks.
+    if (!result) updater::Controller(cache).ConfirmStartup();
 #endif
     if (!result) std::cerr << "RustDesk 被控端正在运行，按 Ctrl+C 退出。\n";
 
@@ -181,18 +177,6 @@ int MacHost::Run(HostMode mode) {
 #ifdef CROSSDESK_RUSTDESK_HOST
         clipboard_.HandleLocalUpdate(ClipboardController::LocalUpdate::Poll);
         clipboard_.ApplyPendingRemoteText();
-        const bool changed = checker.Poll();
-        const auto& latest = checker.latest();
-        const bool available = checker.update_available() && latest &&
-            updates.Available(latest->update_envelope, latest->version);
-        if (changed && available) LOG_INFO("RustDesk Host update available: {}", latest->version);
-        updates.ScheduleAutomatic(available ? &latest->update_envelope : nullptr,
-            {config_center_->AutoDownloadUpdates(), false, false},
-            [this] { return config_center_->GetUpdateProxy(); });
-        const auto previous = updates.state();
-        updates.Poll(false);  // Only the explicit, exclusive --install-update command commits.
-        if (previous != updates.state() && updates.state() == updater::Controller::State::Downloaded)
-          LOG_INFO("Host update verified. Stop Host and use --install-update to install.");
 #endif
         ProcessAutomationRequests();
         HandleScreenLock();
@@ -215,7 +199,6 @@ int MacHost::Run(HostMode mode) {
   // Explicit stops, rejected identities, permission loss and update exits
   // disarm the watcher. An actual crash closes its control socket instead.
   watcher.Shutdown(false);
-  updates.Cancel();
 #endif
   remote_input_.Stop();
   BeginShutdown();
@@ -228,7 +211,6 @@ int MacHost::Run(HostMode mode) {
 #ifdef CROSSDESK_RUSTDESK_HOST
   clipboard_.Shutdown();
   transfers_.Shutdown();
-  checker.Stop();
 #endif
   keyboard_.ReleaseAllRemotePressedKeys("mac_headless_exit");
   devices_.DestroyDevices();
