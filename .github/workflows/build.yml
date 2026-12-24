@@ -471,7 +471,10 @@ jobs:
 
       - name: Test macOS headless startup with isolated profiles
         if: github.ref_name == 'codex/rustdesk-macos-arm64-headless'
-        run: python3 apps/desktop/tests/macos_headless_test.py /Applications/RustDesk.app/Contents/MacOS/CrossDesk
+        run: |
+          xmake build macos_host_watcher_test
+          python3 apps/desktop/tests/macos_headless_test.py /Applications/RustDesk.app/Contents/MacOS/CrossDesk \
+            build/macosx/arm64/release/macos_host_watcher_test
 
       - name: Notarize and staple macOS installer
         id: macos_notarization

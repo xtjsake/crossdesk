@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def test_startup(binary, home):
@@ -43,9 +44,17 @@ def test_startup(binary, home):
             if config.read_text() != original or set(cache.iterdir()) != {config}:
                 raise AssertionError(f"{flag} modified an unprovisioned profile")
 
+    config.chmod(0)
+    try:
+        expect(1, "配置读取失败", "--restart-on")
+    finally:
+        config.chmod(0o600)
+    if config.read_text() != original:
+        raise AssertionError("Changing preferences replaced an unreadable profile")
+
     agent = home / "Library/LaunchAgents/CrossDesk.plist"
     for switch, value in [("on", 1), ("off", 0)]:
-        for option in ("autostart", "restart", "clipboard"):
+        for option in ("autostart", "restart", "clipboard", "download"):
             expect(0, "", f"--{option}-{switch}")
             expect(0, f"{option}={value}", "--status")
         if value:
@@ -64,7 +73,22 @@ def test_startup(binary, home):
         raise AssertionError("Corrupt credential cache was replaced")
 
 
+def test_watcher(binary, directory):
+    for mode, code in [("normal", 0), ("abnormal", 42)]:
+        result = subprocess.run([binary, mode, directory / mode], timeout=10)
+        if result.returncode != code:
+            raise AssertionError(f"Watcher test failed to start ({mode})")
+    deadline = time.monotonic() + 10
+    while (directory / "abnormal").read_text() != "started\nrestarted\n":
+        if time.monotonic() >= deadline:
+            raise AssertionError("Abnormal exit did not restart the test process")
+        time.sleep(0.1)
+    if (directory / "normal").read_text() != "started\n":
+        raise AssertionError("Watcher restarted after a normal shutdown")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         test_startup(sys.argv[1], Path(directory))
+        test_watcher(sys.argv[2], Path(directory))
     print("macOS headless startup checks passed")

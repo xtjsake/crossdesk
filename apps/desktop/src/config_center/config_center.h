@@ -86,6 +86,7 @@ class ConfigCenter {
   explicit ConfigCenter(const std::filesystem::path& config_path = "config.ini",
                         LoadMode mode = LoadMode::RepairFile);
   ~ConfigCenter();
+  bool LoadedFromFile() const { return loaded_from_file_; }
 
   struct StreamWindowSize {
     int width;
@@ -263,6 +264,7 @@ class ConfigCenter {
   int StoreValues(std::initializer_list<std::pair<const char*, std::string>> values);
   mutable std::mutex file_path_mutex_;
   std::filesystem::path config_path_;
+  bool loaded_from_file_ = false;
   struct IniStorage;
   std::unique_ptr<IniStorage> ini_;
   const char* section_ = "Settings";

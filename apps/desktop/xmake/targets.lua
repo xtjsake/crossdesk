@@ -977,6 +977,12 @@ function setup_targets()
     end
 
     if host then
+        target("macos_host_watcher_test")
+            set_kind("binary")
+            set_default(false)
+            add_deps("macos_runtime_daemon")
+            add_files("apps/desktop/tests/macos_host_watcher_test.cpp")
+
         target("rustdesk_host")
             set_kind("binary")
             set_languages("c++20")

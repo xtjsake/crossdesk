@@ -29,6 +29,7 @@ int Usage(int code) {
   --autostart-on / --autostart-off  开启或关闭登录自启
   --restart-on / --restart-off      开启或关闭异常重启
   --clipboard-on / --clipboard-off  开启或关闭剪贴板同步
+  --download-on / --download-off    开启或关闭更新包自动下载
   --check-update      检查 Host 更新
   --install-update    退出 Host 后确认安装更新，需要管理员授权
 )";
@@ -71,7 +72,9 @@ int Run(int argc, char** argv) {
   const bool login = command == "--autostart-on" || command == "--autostart-off";
   const bool restart = command == "--restart-on" || command == "--restart-off";
   const bool clipboard = command == "--clipboard-on" || command == "--clipboard-off";
-  if (!run && !setup && !login && !restart && !clipboard && command != "--stop" &&
+  const bool download = command == "--download-on" || command == "--download-off";
+  const bool preference = login || restart || clipboard || download;
+  if (!run && !setup && !preference && command != "--stop" &&
       command != "--status" && command != "--headless-check" && command != "--check-update" &&
       command != "--install-update" && command != "--autostart-migrate") return Usage(2);
   if (!geteuid()) {
@@ -97,8 +100,13 @@ int Run(int argc, char** argv) {
               << " autostart=" << IsAutostartEnabled("CrossDesk");
     if (std::filesystem::is_regular_file(profile)) {
       ConfigCenter config(profile, ConfigCenter::LoadMode::ReadOnly);
+      if (!config.LoadedFromFile()) {
+        std::cerr << " 配置读取失败。\n";
+        return 1;
+      }
       std::cout << " restart=" << config.IsEnableDaemon()
-                << " clipboard=" << config.IsClipboardSyncEnabled();
+                << " clipboard=" << config.IsClipboardSyncEnabled()
+                << " download=" << config.AutoDownloadUpdates();
     }
     std::cout << '\n';
     return 0;
@@ -120,16 +128,23 @@ int Run(int argc, char** argv) {
     std::cerr << "请先完全退出桌面版，或使用 --stop 停止 Host。\n";
     return 1;
   }
-  if (login || restart || clipboard || command == "--install-update") {
+  if (preference || command == "--install-update") {
     if (!std::filesystem::is_regular_file(profile)) {
       std::cerr << "尚未配置设备，请先执行 --setup。\n";
       return 1;
     }
     ConfigCenter config(profile, ConfigCenter::LoadMode::ReadOnly);
+    if (!config.LoadedFromFile()) {
+      std::cerr << "配置读取失败，已保留原配置。\n";
+      return 1;
+    }
     if (command == "--install-update") return Update(config, cache, true);
     const bool enable = command.ends_with("-on");
-    const int result = login ? config.SetAutostart(enable) :
-                       restart ? config.SetDaemon(enable) : config.SetClipboardSyncEnabled(enable);
+    int result;
+    if (login) result = config.SetAutostart(enable);
+    else if (restart) result = config.SetDaemon(enable);
+    else if (clipboard) result = config.SetClipboardSyncEnabled(enable);
+    else result = config.SetUpdatePreferences(enable, config.AutoInstallUpdates());
     if (result != 0) std::cerr << "未能更改配置。\n";
     return result == 0 ? 0 : 1;
   }

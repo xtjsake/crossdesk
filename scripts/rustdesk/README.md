@@ -39,7 +39,8 @@ app=/Applications/RustDesk.app/Contents/MacOS/CrossDesk
   停止后用 `--autostart-on`、`--restart-on`、`--clipboard-on` 分别开启登录自启、
   异常重启和剪贴板同步。对应的 `-off` 选项可关闭。登录项沿用当前用户的
   `~/Library/LaunchAgents/CrossDesk.plist`，下次登录生效。
-- 运行时自动检查更新，按原偏好后台下载和验签。用 `--check-update` 手动检查。
+- 运行时自动检查更新，按原偏好后台下载和验签。可用 `--download-on` 或
+  `--download-off` 控制自动下载。用 `--check-update` 手动检查。
   确认能中断连接和传输后停止 Host，再运行 `--install-update` 确认并通过系统授权。
   安装成功后重新启动 Host。
 

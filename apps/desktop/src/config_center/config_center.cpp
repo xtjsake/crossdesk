@@ -121,7 +121,7 @@ int ReadStartingBitrate(const CSimpleIniA& ini, const char* section,
 ConfigCenter::ConfigCenter(const std::filesystem::path& config_path, LoadMode mode)
     : config_path_(config_path), ini_(std::make_unique<IniStorage>()) {
   ini_->SetUnicode(true);
-  Load(mode);
+  loaded_from_file_ = Load(mode) == 0;
 }
 
 ConfigCenter::~ConfigCenter() {}
