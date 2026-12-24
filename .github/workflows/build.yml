@@ -65,7 +65,7 @@ jobs:
           PATCH_NUMBER: ${{ inputs.patch || '0' }}
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
-          if [[ "$GITHUB_REF" == refs/heads/codex/rustdesk-macos-arm64 && -z "$CROSSDESK_DESKTOP_VERSION" ]]; then
+          if [[ "$GITHUB_REF" =~ ^refs/heads/codex/rustdesk-macos-arm64(-headless)?$ && -z "$CROSSDESK_DESKTOP_VERSION" ]]; then
             VERSION_REF=$(cat scripts/rustdesk/UPSTREAM)
             [[ "$VERSION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?-[0-9]{8}$ ]]
           elif [[ "${GITHUB_REF}" == refs/heads/* ]]; then
@@ -117,7 +117,7 @@ jobs:
           echo "Desktop version: ${VERSION_NUM}"
 
   build-linux:
-    if: github.ref_name != 'codex/rustdesk-macos-arm64'
+    if: github.ref_name != 'codex/rustdesk-macos-arm64' && github.ref_name != 'codex/rustdesk-macos-arm64-headless'
     name: Build Linux (${{ matrix.arch }})
     needs: prepare-version
     runs-on: ${{ matrix.runner }}
@@ -304,12 +304,12 @@ jobs:
       MAC_APP_BUNDLE: ${{ matrix.arch == 'arm64' && 'RustDesk.app' || 'CrossDesk.app' }}
       MAC_BINARY_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
       MAC_CACHE_KEY: ${{ matrix.arch == 'arm64' && 'arm-macos26-xcode26.6-min13' || 'intel-macos26-xcode26.6-min13' }}
-      MAC_RUSTDESK_DESKTOP: ${{ github.ref_name == 'codex/rustdesk-macos-arm64' }}
+      MAC_RUSTDESK_DESKTOP: ${{ (github.ref_name == 'codex/rustdesk-macos-arm64' || github.ref_name == 'codex/rustdesk-macos-arm64-headless') }}
       MACOS_SIGNING_REQUIRED: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.sign_macos) }}
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.ref_name == 'codex/rustdesk-macos-arm64' && '["arm64"]' || '["x64","arm64"]') }}
+        arch: ${{ fromJSON((github.ref_name == 'codex/rustdesk-macos-arm64' || github.ref_name == 'codex/rustdesk-macos-arm64-headless') && '["arm64"]' || '["x64","arm64"]') }}
 
     steps:
       - name: Validate macOS signing secrets
@@ -463,6 +463,10 @@ jobs:
           sudo /usr/sbin/installer -pkg "crossdesk-macos-arm64-${VERSION_NUM}.pkg" -target /
           ./apps/desktop/scripts/macos/verify_app.sh /Applications/RustDesk.app arm64 "${EXPECTED_MACOS_SDK}"
 
+      - name: Test macOS headless startup with isolated profiles
+        if: github.ref_name == 'codex/rustdesk-macos-arm64-headless'
+        run: python3 apps/desktop/tests/macos_headless_test.py /Applications/RustDesk.app/Contents/MacOS/CrossDesk
+
       - name: Notarize and staple macOS installer
         id: macos_notarization
         if: env.MACOS_SIGNING_REQUIRED == 'true'
@@ -528,7 +532,7 @@ jobs:
 
   # iOS (also available as a standalone workflow)
   build-ios:
-    if: github.ref_name != 'codex/rustdesk-macos-arm64'
+    if: github.ref_name != 'codex/rustdesk-macos-arm64' && github.ref_name != 'codex/rustdesk-macos-arm64-headless'
     name: Build iOS
     uses: ./.github/workflows/build-ios.yml
     with:
@@ -538,7 +542,7 @@ jobs:
 
   # Android (also available as a standalone workflow)
   build-android:
-    if: github.ref_name != 'codex/rustdesk-macos-arm64'
+    if: github.ref_name != 'codex/rustdesk-macos-arm64' && github.ref_name != 'codex/rustdesk-macos-arm64-headless'
     name: Build Android
     uses: ./.github/workflows/build-android.yml
     with:
@@ -548,7 +552,7 @@ jobs:
 
   # HarmonyOS PC and phone/tablet (also available as a standalone workflow)
   build-harmony:
-    if: github.ref_name != 'codex/rustdesk-macos-arm64'
+    if: github.ref_name != 'codex/rustdesk-macos-arm64' && github.ref_name != 'codex/rustdesk-macos-arm64-headless'
     name: Build HarmonyOS
     uses: ./.github/workflows/build-harmony.yml
     permissions:
@@ -556,7 +560,7 @@ jobs:
 
   # Windows
   build-windows:
-    if: github.ref_name != 'codex/rustdesk-macos-arm64'
+    if: github.ref_name != 'codex/rustdesk-macos-arm64' && github.ref_name != 'codex/rustdesk-macos-arm64-headless'
     name: Build on Windows ${{ matrix.arch }}
     needs: prepare-version
     strategy:

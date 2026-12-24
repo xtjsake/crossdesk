@@ -42,6 +42,9 @@ public:
   ~GuiApplication();
 
   int Run(bool login_launch = false);
+#ifdef __APPLE__
+  int RunMacHeadless(bool check_only);
+#endif
 #if defined(__linux__) && !defined(__OHOS__)
   int RunX11Login(const X11Greeter& greeter);
   int ServeX11LoginProfile();

@@ -60,6 +60,7 @@
 #endif
 
 #ifdef __APPLE__
+#include <unistd.h>
 #include "platform/macos/runtime_daemon.h"
 #include "platform/macos/privacy/privacy_display_off.h"
 #endif
@@ -357,6 +358,24 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 }
 
 int main(int argc, char* argv[]) {
+#ifdef __APPLE__
+  // Parse before dispatching maintenance helpers or launching a watcher.
+  const bool check_host = HasArgument(argc, argv, "--headless-check");
+  const bool headless = check_host || HasArgument(argc, argv, "--headless");
+  const bool host_help = HasArgument(argc, argv, "--headless-help");
+  if (headless || host_help) {
+    if (argc != 2 || host_help) {
+      std::cerr << "RustDesk macOS 被控端\n"
+                   "  --headless        在当前用户会话运行，按 Ctrl+C 退出\n"
+                   "  --headless-check  离线检查已有设备配置、屏幕录制和辅助功能权限\n";
+      return argc == 2 ? 0 : 2;
+    }
+    if (geteuid() == 0) {
+      std::cerr << "请使用已登录桌面的普通用户运行 RustDesk。\n";
+      return 1;
+    }
+  }
+#endif
 #ifdef __linux__
   const bool login_host = HasArgument(argc, argv, "--x11-login");
   if (login_host && argc != 2) return 2;
@@ -550,8 +569,15 @@ int main(int argc, char* argv[]) {
   // Installer CLI commands above stay available during maintenance. Ordinary
   // launches (including daemon restarts) must not reopen the installation.
   try {
-    if (crossdesk::updater::MaintenanceActive(crossdesk::updater::ExecutablePath()))
+    if (crossdesk::updater::MaintenanceActive(crossdesk::updater::ExecutablePath())) {
+#ifdef __APPLE__
+      if (headless) {
+        std::cerr << "RustDesk 正在更新，请稍后重试。\n";
+        return 1;
+      }
+#endif
       return 0;
+    }
   } catch (const std::exception& error) {
     std::cerr << "Cannot check update maintenance: " << error.what() << '\n';
     return 1;
@@ -560,6 +586,23 @@ int main(int argc, char* argv[]) {
   using crossdesk::platform::InstanceRole;
   crossdesk::platform::SingleInstanceGuard launcher_instance;
   crossdesk::platform::SingleInstanceGuard client_instance;
+#ifdef __APPLE__
+  if (headless) {
+    // Share both leases, but never activate another process's window.
+    if (AcquireInstance(launcher_instance, InstanceRole::kLauncher) != InstanceResult::kAcquired ||
+        AcquireInstance(client_instance, InstanceRole::kClient) != InstanceResult::kAcquired)
+      return 1;
+    try {
+      crossdesk::PathManager paths("CrossDesk");
+      crossdesk::InitLogger(paths.GetLogPath());
+      crossdesk::Render render;
+      return render.RunMacHeadless(check_host);
+    } catch (const std::exception&) {
+      std::cerr << "RustDesk 被控端启动失败，请检查本机配置和日志。\n";
+      return 1;
+    }
+  }
+#endif
   const bool login_launch = HasArgument(argc, argv, "--autostart");
   const bool child = HasArgument(argc, argv, "--child");
   if (!child) {

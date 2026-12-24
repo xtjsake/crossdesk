@@ -24,7 +24,7 @@ public:
 
   int Save();
   int Load();
-#if CROSSDESK_HAS_DEVICE_CLI
+#if CROSSDESK_HAS_DEVICE_CLI || defined(__APPLE__)
   bool LoadDeviceStatus();
 #endif
   std::string ActiveIdentity() const;

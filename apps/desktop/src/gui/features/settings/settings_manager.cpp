@@ -459,7 +459,7 @@ std::string SettingsManager::ActiveIdentity() const {
   return ServerIdentity(owner_.config_center_->ActiveServer().Key());
 }
 
-#if CROSSDESK_HAS_DEVICE_CLI
+#if CROSSDESK_HAS_DEVICE_CLI || defined(__APPLE__)
 // A status query must not create a first-run identity or migrate existing files.
 bool SettingsManager::LoadDeviceStatus() {
   std::lock_guard lock(cache_mutex_);
