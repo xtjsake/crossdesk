@@ -362,13 +362,13 @@ int main(int argc, char* argv[]) {
   // Parse before dispatching maintenance helpers or launching a watcher.
   const bool check_host = HasArgument(argc, argv, "--headless-check");
   const bool headless = check_host || HasArgument(argc, argv, "--headless");
-  const bool host_help = HasArgument(argc, argv, "--headless-help");
-  if (headless || host_help) {
-    if (argc != 2 || host_help) {
+  for (int i = 1; i < argc; ++i) {
+    if (std::strncmp(argv[i], "--headless", 10) != 0) continue;
+    if (argc != 2 || !headless) {
       std::cerr << "RustDesk macOS 被控端\n"
                    "  --headless        在当前用户会话运行，按 Ctrl+C 退出\n"
                    "  --headless-check  离线检查已有设备配置、屏幕录制和辅助功能权限\n";
-      return argc == 2 ? 0 : 2;
+      return argc == 2 && std::strcmp(argv[i], "--headless-help") == 0 ? 0 : 2;
     }
     if (geteuid() == 0) {
       std::cerr << "请使用已登录桌面的普通用户运行 RustDesk。\n";

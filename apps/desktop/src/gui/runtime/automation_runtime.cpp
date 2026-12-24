@@ -22,7 +22,8 @@ void GuiRuntime::HandleAutomation(const std::string& remote_id,
   try {
     const auto method = request.value("method", std::string{});
     if (method == "capabilities") {
-      json capabilities{{"input_ack", true}, {"clipboard", true}, {"files", true}};
+      const bool user_features = UserSessionFeaturesAvailable();
+      json capabilities{{"input_ack", true}, {"clipboard", user_features}, {"files", user_features}};
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
       capabilities["system"] = true;
       capabilities["desktop"] = true;

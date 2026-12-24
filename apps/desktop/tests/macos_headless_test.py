@@ -20,6 +20,7 @@ def test_startup(binary, home):
             raise AssertionError(f"{args} returned {process.returncode}, expected {code} and {message}")
 
     expect(0, "--headless-check", "--headless-help")
+    expect(2, "--headless-check", "--headless-unknown")
     expect(2, "--headless-check", "--headless", "--autostart")
     expect(2, "--headless-check", "--child", "--headless-check")
     expect(1, "完成设备配置", "--headless")
