@@ -42,9 +42,6 @@ public:
   ~GuiApplication();
 
   int Run(bool login_launch = false);
-#ifdef __APPLE__
-  int RunMacHeadless(bool check_only);
-#endif
 #if defined(__linux__) && !defined(__OHOS__)
   int RunX11Login(const X11Greeter& greeter);
   int ServeX11LoginProfile();
@@ -57,15 +54,6 @@ private:
   struct SlintUi;
   struct StreamView;
   StreamView* FindStreamView(const std::string& id);
-  struct CursorDeliveryState {
-    CursorState last_sent{};
-    uint64_t connection_epoch = 0;
-    CursorImageCache<bool> sent_images;
-    bool has_sent = false;
-    bool feedback_pending = false;
-    std::chrono::steady_clock::time_point last_sent_time{};
-  };
-
   void InitializeLogger();
   bool InitializeSettings();
   void LoadHistoryWorkspace();
@@ -134,7 +122,6 @@ private:
   void SaveDiagnosticLogs(std::string path);
   void FinishDiagnosticExport(feedback::ExportError error);
   void PollDiagnosticExport();
-  void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
   void HandlePasswordChangeResult();
   void HandleCredentialRecovery();
@@ -311,13 +298,6 @@ private:
 #if CROSSDESK_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;
 #endif
-  CursorStateProvider cursor_state_provider_;
-  std::unordered_map<std::string, CursorDeliveryState>
-      cursor_delivery_states_;
-  std::shared_ptr<const CapturedCursorImage> last_captured_cursor_image_;
-  CursorImageCache<std::string> encoded_cursor_images_;
-  uint64_t last_captured_cursor_image_id_ = 0;
-  uint32_t cursor_state_sequence_ = 0;
   std::chrono::steady_clock::time_point next_video_frame_time_{};
   std::chrono::steady_clock::time_point last_video_frame_gap_log_time_{};
   std::atomic<bool> video_present_queued_{false};

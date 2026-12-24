@@ -45,6 +45,12 @@ bool VerifiedBundle(const fs::path& bundle, const std::string& version) {
     if (!fs::is_directory(fs::symlink_status(bundle))) return false;
     if (!InstalledExecutable(contents / "MacOS" / "CrossDesk") ||
         !InstalledExecutable(contents / "MacOS" / "crossdesk_updater")) return false;
+#ifdef CROSSDESK_RUSTDESK_HOST
+    std::string kind;
+    if (Run("/usr/bin/plutil", {"-extract", "RustDeskVariant", "raw", "-o", "-",
+                                (contents / "Info.plist").string()}, &kind) != 0 ||
+        kind != "host\n") return false;
+#endif
     std::string installed;
     if (Run("/usr/bin/plutil", {"-extract", kVersionKey, "raw", "-o", "-",
                                 (contents / "Info.plist").string()}, &installed) != 0 ||

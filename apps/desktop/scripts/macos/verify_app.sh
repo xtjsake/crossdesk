@@ -12,6 +12,12 @@ EXPECTED_SDK_VERSION="${3:-}"
 APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/CrossDesk"
 FRAMEWORKS_DIR="$APP_BUNDLE/Contents/Frameworks"
 INFO_PLIST="$APP_BUNDLE/Contents/Info.plist"
+HOST="${MAC_RUSTDESK_HOST:-false}"
+if [[ "$HOST" == true ]]; then
+    [[ "$(/usr/libexec/PlistBuddy -c 'Print :RustDeskVariant' "$INFO_PLIST")" == host ]]
+    [[ "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$INFO_PLIST")" == true ]]
+    [[ ! -e "$APP_BUNDLE/Contents/Resources/CrossDeskMicrophone.pkg" ]]
+fi
 
 if [[ ! -x "$APP_EXECUTABLE" ]]; then
     echo "Missing app executable: $APP_EXECUTABLE" >&2
@@ -24,7 +30,7 @@ if ! lipo "$APP_EXECUTABLE" -verify_arch "$EXPECTED_ARCH" >/dev/null 2>&1; then
     exit 1
 fi
 
-if ! otool -l "$APP_EXECUTABLE" | awk '
+if [[ "$HOST" != true ]] && ! otool -l "$APP_EXECUTABLE" | awk '
     $1 == "cmd" { in_rpath = ($2 == "LC_RPATH"); next }
     in_rpath && $1 == "path" && $2 == "@executable_path/../Frameworks" { found = 1 }
     END { exit(found ? 0 : 1) }'; then
@@ -71,7 +77,7 @@ verify_dependencies() {
 }
 
 MICROPHONE_PACKAGE="$APP_BUNDLE/Contents/Resources/CrossDeskMicrophone.pkg"
-if ! pkgutil --payload-files "$MICROPHONE_PACKAGE" | awk '
+if [[ "$HOST" != true ]] && ! pkgutil --payload-files "$MICROPHONE_PACKAGE" | awk '
     /CrossDeskMicrophone[.]driver\/Contents\/MacOS\/CrossDeskMicrophone$/ { found = 1 }
     END { exit(found ? 0 : 1) }'; then
     echo "The built-in CrossDesk Microphone is missing from the application" >&2
@@ -94,17 +100,24 @@ while IFS= read -r dependency; do
 done < <(otool -L "$UPDATER" | tail -n +2 | awk '{ print $1 }')
 
 SLINT_LIBRARY="$(find "$FRAMEWORKS_DIR" -maxdepth 1 -type f -name 'libslint_cpp*.dylib' -print -quit 2>/dev/null || true)"
-if [[ -z "$SLINT_LIBRARY" ]]; then
-    echo "The packaged app does not contain libslint_cpp.dylib" >&2
-    exit 1
-fi
+if [[ "$HOST" == true ]]; then
+    if [[ -n "$SLINT_LIBRARY" ]] || otool -L "$APP_EXECUTABLE" | grep -i slint; then
+        echo "Unexpected Slint runtime in Host" >&2
+        exit 1
+    fi
+else
+    if [[ -z "$SLINT_LIBRARY" ]]; then
+        echo "The packaged app does not contain libslint_cpp.dylib" >&2
+        exit 1
+    fi
 
-if ! lipo "$SLINT_LIBRARY" -verify_arch "$EXPECTED_ARCH" >/dev/null 2>&1; then
-    echo "Unexpected Slint runtime architecture; expected $EXPECTED_ARCH" >&2
-    lipo -archs "$SLINT_LIBRARY" >&2 || true
-    exit 1
+    if ! lipo "$SLINT_LIBRARY" -verify_arch "$EXPECTED_ARCH" >/dev/null 2>&1; then
+        echo "Unexpected Slint runtime architecture; expected $EXPECTED_ARCH" >&2
+        lipo -archs "$SLINT_LIBRARY" >&2 || true
+        exit 1
+    fi
+    verify_dependencies "$SLINT_LIBRARY"
 fi
-verify_dependencies "$SLINT_LIBRARY"
 
 PLIST_MIN_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$INFO_PLIST")"
 BINARY_MIN_VERSION="$(otool -l "$APP_EXECUTABLE" | awk '
@@ -130,7 +143,8 @@ if [[ -n "$EXPECTED_SDK_VERSION" ]]; then
     }
 
     verify_sdk_version "$APP_EXECUTABLE"
-    verify_sdk_version "$SLINT_LIBRARY"
+    verify_sdk_version "$UPDATER"
+    if [[ "$HOST" != true ]]; then verify_sdk_version "$SLINT_LIBRARY"; fi
 fi
 
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"

@@ -62,6 +62,7 @@
 #ifdef __APPLE__
 #include <unistd.h>
 #include "platform/macos/runtime_daemon.h"
+#include "platform/macos/host/host.h"
 #include "platform/macos/privacy/privacy_display_off.h"
 #endif
 
@@ -595,8 +596,7 @@ int main(int argc, char* argv[]) {
     try {
       crossdesk::PathManager paths("CrossDesk");
       crossdesk::InitLogger(paths.GetLogPath());
-      crossdesk::Render render;
-      return render.RunMacHeadless(check_host);
+      return crossdesk::RunMacHeadless(check_host ? crossdesk::HostMode::Check : crossdesk::HostMode::Run);
     } catch (const std::exception&) {
       std::cerr << "RustDesk 被控端启动失败，请检查本机配置和日志。\n";
       return 1;

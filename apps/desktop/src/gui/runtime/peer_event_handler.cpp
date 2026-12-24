@@ -889,13 +889,13 @@ nlohmann::json GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.supports_deskhub_resolution = true;
   action.i.supports_deskhub_fps15 = true;
   action.i.supports_deskhub_bandwidth = true;
-  action.i.supports_file_browser = UserSessionFeaturesAvailable();
-  action.i.supports_chunked_clipboard_text = UserSessionFeaturesAvailable();
+  action.i.supports_file_browser = UserDataAvailable();
+  action.i.supports_chunked_clipboard_text = UserDataAvailable();
   action.i.supports_clipboard_write_ack = SupportsClipboardWriteAck();
 #ifndef __OHOS__
-  action.i.supports_file_drag_out = UserSessionFeaturesAvailable() && !action.i.uses_wayland_pointer &&
+  action.i.supports_file_drag_out = UserDataAvailable() && !action.i.uses_wayland_pointer &&
                                    SupportsFolderHitTesting();
-  action.i.supports_file_clipboard = UserSessionFeaturesAvailable();
+  action.i.supports_file_clipboard = UserDataAvailable();
   action.i.supports_clipboard_folders = action.i.supports_file_clipboard;
   action.i.supports_clipboard_images = action.i.supports_file_clipboard;
   action.i.file_clipboard_version = action.i.supports_file_clipboard ? 2 : 0;
@@ -908,7 +908,7 @@ nlohmann::json GuiRuntime::BuildHostInformation(bool advertise_trust,
   auto information = nlohmann::json::parse(message);
   // Older desktop builds advertise native directory RPC, but their Web
   // control router cannot carry it. Negotiate the Web route independently.
-  information["host_info"]["supports_web_file_browser"] = UserSessionFeaturesAvailable();
+  information["host_info"]["supports_web_file_browser"] = UserDataAvailable();
   if (advertise_trust) information["device_trust_version"] = 1;
   return information;
 }

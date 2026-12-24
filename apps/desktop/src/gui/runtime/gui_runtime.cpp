@@ -647,7 +647,7 @@ int GuiRuntime::CreateConnectionPeer() {
 #endif
   }
   if (peer_) {
-#if CROSSDESK_HAS_DEVICE_CLI
+#if CROSSDESK_HAS_DEVICE_CLI || defined(CROSSDESK_RUSTDESK_HOST)
     // One-shot device management needs signaling only. Never initialize
     // capture or accept a remote session from a CLI process.
     if (device_cli_only_) {

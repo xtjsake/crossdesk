@@ -261,7 +261,7 @@ void ClipboardController::ReceiveWeb(const char* data, size_t size,
                                       const std::string& remote_id,
                                       PeerEventHandler* source) {
   namespace clip = web_clipboard;
-  if (!events_enabled_.load(std::memory_order_acquire) || owner_.unattended_host_ ||
+  if (!events_enabled_.load(std::memory_order_acquire) || !owner_.LocalUserDataAvailable() ||
       !owner_.IsAuthorizedController(remote_id) || !data ||
       size < clip::kHeaderBytes || size > clip::kHeaderBytes + clip::kChunkBytes)
     return;
@@ -541,6 +541,8 @@ void ClipboardController::ApplyPendingRemoteText() {
   if (!reads.empty()) {
 #ifdef _WIN32
     const auto text = Clipboard::TryGetText();
+#elif defined(CROSSDESK_RUSTDESK_HOST)
+    const std::optional<std::string> text = Clipboard::GetText();
 #else
     char* value = SDL_GetClipboardText();
     const std::optional<std::string> text = value ? std::optional<std::string>{value} : std::nullopt;
@@ -613,6 +615,9 @@ bool ClipboardController::SetLocalTextWithoutSync(std::string text) {
 #ifdef _WIN32
   if (Clipboard::TrySetText(text, std::nullopt, &sequence) != Clipboard::TextWriteResult::Written)
     return false;
+#elif defined(CROSSDESK_RUSTDESK_HOST)
+  if (!Clipboard::SetText(text)) return false;
+  sequence = LocalChangeCount();
 #else
   if (!SDL_SetClipboardText(text.c_str())) {
     LOG_ERROR("Failed to write clipboard text: {}", SDL_GetError());
@@ -821,6 +826,10 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
     return;
   }
   text = *clipboard_text;
+#elif defined(CROSSDESK_RUSTDESK_HOST)
+  // The host runs SDL events only. Use NSPasteboard without a video driver.
+  const auto clipboard_text = Clipboard::GetText();
+  text = clipboard_text;
 #else
   std::unique_ptr<char, decltype(&SDL_free)> clipboard_text(nullptr, SDL_free);
   if (SDL_HasClipboardText()) {

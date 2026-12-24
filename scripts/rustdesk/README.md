@@ -11,29 +11,42 @@ certificate changes the app's macOS identity and may require renewed consent.
 This certificate is self-signed and does not provide Apple notarization.
 The independent Ed25519 key in update.pub verifies update metadata.
 
-## macOS ARM64 终端被控端
+## 独立的 macOS ARM64 被控端
 
-分支 `codex/rustdesk-macos-arm64-headless` 在同一个 RustDesk.app 内增加前台被控模式。
-普通启动仍进入桌面版。无窗口运行时不创建 Slint 窗口、菜单栏图标或守护进程，
-不执行自动更新。应用包仍包含桌面版依赖。正式版 1.6.3 没有这些参数。
+分支 `codex/rustdesk-macos-arm64-headless` 的 Actions 构建目标为 `rustdesk_host`。
+在现有 ARM64 定制构建选项上加 `--CROSSDESK_RUSTDESK_HOST=true`，
+打包和验包时设置 `MAC_RUSTDESK_HOST=true`。Host 不链接 Slint，不带主控窗口、
+菜单栏图标或虚拟麦克风安装包。安装会替换原 RustDesk.app。切换前请完全退出原程序，
+确认有其他方式操作这台 Mac，并保留一份已签名的桌面安装包。
 
-使用此分支构建并经原证书签名的应用。先在已登录的 macOS 桌面中完成设备 ID、
-密码和可信设备设置，确认屏幕录制和辅助功能已授权，完全退出桌面版。
-在同一用户的终端执行以下命令，避免使用 sudo。
+仅使用已通过原证书签名和验证的包。安装后在已登录的普通用户终端运行，不使用 sudo。
 
 ```sh
 app=/Applications/RustDesk.app/Contents/MacOS/CrossDesk
-"$app" --headless-help
-"$app" --headless-check && "$app" --headless
+"$app" --help
+"$app" --status
+"$app" --headless-check && "$app"
 ```
 
-- 离线检查读取当前服务器的设备配置和进程权限，不测试网络、实际画面或键鼠。
-  终端启动时请以本次检查结果为准。若授权缺失，请按系统提示检查隐私设置。
-- 运行时沿用已有 ID、服务器、代理、设备密钥、密码及可信设备策略。
-  看到“被控端已上线”后可从主控端连接。按 Ctrl+C 正常断开并退出。
-  收到 SIGTERM 或 SIGHUP 也会退出。要修改配置或升级，先退出再打开桌面版。
-- 支持 ID 被控和键鼠操作，不启动 IP 直连监听、文件传输、剪贴板同步或音频。
-  仅 IP 直连、自动隐私屏、未完成密码变更等配置会阻止启动。
-  当前会话中桌面版和被控端共用单实例锁，不能同时运行。
-- 终端被控端需要现有用户桌面，不提供登录前服务。命令返回 0 表示检查成功或正常退出，
-  1 表示运行失败，2 表示启动参数冲突。
+- 默认复用当前用户的设备 ID、密码、可信设备策略、服务器、代理和功能开关。
+  仅在新设备上用 `"$app" --setup` 交互注册。妥善保管终端显示的初始密码。
+  离线检查验证配置、屏幕录制和辅助功能，不验证实际连接。授权缺失时请检查系统隐私设置。
+- 被控端支持 ID 连接、键鼠、剪贴板和文件传输。沿用全局和连接级的同步限制。
+  不提供 IP 直连监听、音频、自动隐私屏或登录前服务。仅 IP 直连、自动隐私屏、
+  未完成的密码变更等会阻止启动。复杂设置可切回已签名的桌面版修改。
+- 看到“被控端已上线”后可从主控端连接。按 Ctrl+C 或从另一个终端执行
+  `"$app" --stop` 正常退出。正常退出、权限失效或认证失败不会触发异常重启。
+  停止后用 `--autostart-on`、`--restart-on`、`--clipboard-on` 分别开启登录自启、
+  异常重启和剪贴板同步。对应的 `-off` 选项可关闭。登录项沿用当前用户的
+  `~/Library/LaunchAgents/CrossDesk.plist`，下次登录生效。
+- 运行时自动检查更新，按原偏好后台下载和验签。用 `--check-update` 手动检查。
+  确认能中断连接和传输后停止 Host，再运行 `--install-update` 确认并通过系统授权。
+  安装成功后重新启动 Host。
+
+### Host 更新渠道
+
+Host 只接受自建清单中 `downloads["macos-arm64-host"].update` 对应的 Ed25519
+签名更新，文件名为 `RustDesk-Host-macOS-arm64-<版本>.pkg`。应用内标识
+`RustDeskVariant=host`。清单缺少 Host 条目时检查会失败，不会改装桌面版。
+正式发布前须适配发行工具的分支、产物名、无 Slint 验包规则和清单条目，
+沿用原证书及更新公钥，保留桌面版条目。请勿直接使用桌面版发布命令或安装 Actions 临时签名包。

@@ -1,4 +1,5 @@
 function setup_targets()
+    local host = is_config("CROSSDESK_RUSTDESK_HOST", true)
     local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
     local gui_version_defines = {version_define}
@@ -299,34 +300,36 @@ function setup_targets()
         add_includedirs("apps/desktop/src/platform/windows/service")
         add_files("apps/desktop/tests/windows_sas_guard_test.cpp")
 
-    target("crossdesk_ui")
-        set_kind("static")
-        set_languages("c++20")
-        -- Generated bindings are not the video/rendering hot path. Optimizing
-        -- them for size avoids expensive inlining of the large UI object tree.
-        if is_mode("release") then
-            set_optimize("smallest")
-        end
-        add_packages("slint", {public = true})
-        add_rules("slint")
-        add_files("apps/desktop/src/gui/ui/crossdesk_ui.slint")
-        if is_os("windows") then
-            add_cxxflags("/bigobj")
-        end
+    if not host then
+        target("crossdesk_ui")
+            set_kind("static")
+            set_languages("c++20")
+            -- Generated bindings are not the video/rendering hot path. Optimizing
+            -- them for size avoids expensive inlining of the large UI object tree.
+            if is_mode("release") then
+                set_optimize("smallest")
+            end
+            add_packages("slint", {public = true})
+            add_rules("slint")
+            add_files("apps/desktop/src/gui/ui/crossdesk_ui.slint")
+            if is_os("windows") then
+                add_cxxflags("/bigobj")
+            end
 
-    target("slint_ui_smoke_test")
-        set_kind("binary")
-        set_languages("c++20")
-        set_default(false)
-        if is_os("windows") then
-            add_cxxflags("/bigobj")
-        end
-        add_packages("slint")
-        add_deps("crossdesk_ui")
-        add_includedirs("apps/desktop/src/gui", "apps/desktop/src/gui/assets/fonts",
-            "apps/desktop/src/gui/assets/localization")
-        add_files("apps/desktop/tests/slint_ui_smoke_test.cpp")
-        add_rules("crossdesk.slint_runtime")
+        target("slint_ui_smoke_test")
+            set_kind("binary")
+            set_languages("c++20")
+            set_default(false)
+            if is_os("windows") then
+                add_cxxflags("/bigobj")
+            end
+            add_packages("slint")
+            add_deps("crossdesk_ui")
+            add_includedirs("apps/desktop/src/gui", "apps/desktop/src/gui/assets/fonts",
+                "apps/desktop/src/gui/assets/localization")
+            add_files("apps/desktop/tests/slint_ui_smoke_test.cpp")
+            add_rules("crossdesk.slint_runtime")
+    end
 
     if is_os("linux") then
         target("linux_unicode_hex_input_test")
@@ -359,31 +362,33 @@ function setup_targets()
                 "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp")
     end
 
-    target("slint_stream_render_test")
-        set_kind("binary")
-        set_languages("c++20")
-        set_default(false)
-        if is_os("windows") then
-            add_cxxflags("/bigobj")
-        end
-        add_packages("slint")
-        add_deps("crossdesk_ui")
-        add_includedirs("apps/desktop/src/gui")
-        add_files("apps/desktop/tests/slint_stream_render_test.cpp")
-        add_rules("crossdesk.slint_runtime")
+    if not host then
+        target("slint_stream_render_test")
+            set_kind("binary")
+            set_languages("c++20")
+            set_default(false)
+            if is_os("windows") then
+                add_cxxflags("/bigobj")
+            end
+            add_packages("slint")
+            add_deps("crossdesk_ui")
+            add_includedirs("apps/desktop/src/gui")
+            add_files("apps/desktop/tests/slint_stream_render_test.cpp")
+            add_rules("crossdesk.slint_runtime")
 
-    target("slint_popup_render_test")
-        set_kind("binary")
-        set_languages("c++20")
-        set_default(false)
-        if is_os("windows") then
-            add_cxxflags("/bigobj")
-        end
-        add_packages("slint")
-        add_deps("crossdesk_ui")
-        add_includedirs("apps/desktop/src/gui", "apps/desktop/src/gui/assets/localization")
-        add_files("apps/desktop/tests/slint_popup_render_test.cpp")
-        add_rules("crossdesk.slint_runtime")
+        target("slint_popup_render_test")
+            set_kind("binary")
+            set_languages("c++20")
+            set_default(false)
+            if is_os("windows") then
+                add_cxxflags("/bigobj")
+            end
+            add_packages("slint")
+            add_deps("crossdesk_ui")
+            add_includedirs("apps/desktop/src/gui", "apps/desktop/src/gui/assets/localization")
+            add_files("apps/desktop/tests/slint_popup_render_test.cpp")
+            add_rules("crossdesk.slint_runtime")
+    end
 
     target("version_checker_test")
         set_kind("binary")
@@ -765,16 +770,20 @@ function setup_targets()
         add_includedirs("apps/desktop/src", "apps/desktop/src/tools", {public = true})
         add_includedirs("libs/controller/include", {public = true})
 
-    target("gui")
+    target(host and "host_runtime" or "gui")
         set_kind("object")
-        add_rules("crossdesk.about_resources")
+        if not host then add_rules("crossdesk.about_resources") end
         set_languages("c++20")
         -- spdlog 1.14 bundles fmt 10, whose consteval parser is rejected by
         -- current Apple Clang in C++20 mode. Keep the established dependency
         -- version and use fmt's supported runtime-parser fallback here.
         add_defines("FMT_CONSTEVAL=")
-        add_packages("slint", {public = true})
-        add_packages("libyuv", "tinyfiledialogs", "openssl3", "libsdl3", "nlohmann_json", "asio", "websocketpp")
+        if not host then
+            add_packages("slint", {public = true})
+            add_packages("tinyfiledialogs")
+            add_deps("crossdesk_ui")
+        end
+        add_packages("libyuv", "openssl3", "libsdl3", "nlohmann_json", "asio", "websocketpp")
         add_defines("ASIO_STANDALONE")
         add_files("apps/desktop/src/network/lan/*.cpp")
         if not is_config("CROSSDESK_PORTABLE", true) then
@@ -791,20 +800,22 @@ function setup_targets()
             "single_instance",
             "path_manager", "screen_capturer", "speaker_capturer",
             "device_controller", "thumbnail", "version_checker", "tools",
-            "crossdesk_wire", "crossdesk_file_browser", "privacy", "crossdesk_ui")
-        add_files("apps/desktop/src/gui/render.cpp", "apps/desktop/src/gui/application/gui_application.cpp",
-            "apps/desktop/src/gui/rendering/*.cpp",
-            "apps/desktop/src/gui/runtime/*.cpp",
-            "apps/desktop/src/gui/features/about/*.cpp",
-            "apps/desktop/src/gui/features/feedback/*.cpp",
+            "crossdesk_wire", "crossdesk_file_browser", "privacy")
+        add_files("apps/desktop/src/gui/runtime/*.cpp",
             "apps/desktop/src/platform/common/gui/service_status_runtime.cpp",
             "apps/desktop/src/gui/features/devices/*.cpp", "apps/desktop/src/gui/features/input/*.cpp",
             "apps/desktop/src/gui/features/clipboard/*.cpp", "apps/desktop/src/gui/features/file_transfer/*.cpp",
             "apps/desktop/src/gui/features/settings/*.cpp", "apps/desktop/src/gui/features/gallery/*.cpp")
-        -- Only these translation units consume the application version. Keep
-        -- version changes out of the flags for media and the rest of the GUI.
-        add_files("apps/desktop/src/gui/application/gui_application.cpp",
-            {defines = gui_version_defines})
+        if host then
+            remove_files("apps/desktop/src/gui/runtime/display_window_frames.cpp",
+                "apps/desktop/src/gui/runtime/server_switch.cpp",
+                "apps/desktop/src/gui/features/file_transfer/file_browser_window.cpp")
+        else
+            add_files("apps/desktop/src/gui/render.cpp", "apps/desktop/src/gui/rendering/*.cpp",
+                "apps/desktop/src/gui/features/about/*.cpp", "apps/desktop/src/gui/features/feedback/*.cpp")
+            add_files("apps/desktop/src/gui/application/gui_application.cpp",
+                {defines = gui_version_defines})
+        end
         add_files("apps/desktop/src/gui/runtime/peer_event_handler.cpp",
             {defines = version_define})
         add_includedirs("apps/desktop/src", "apps/desktop/src/gui", {public = true})
@@ -855,16 +866,18 @@ function setup_targets()
             add_includedirs("apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/screen_capturer")
         elseif is_os("macosx") then
-            add_files("apps/desktop/resources/macos/crossdesk.icns",
-                "apps/desktop/resources/macos/rustdesk-status.png",
-                {rule = "utils.bin2c", nozeroend = true})
-            add_files("apps/desktop/src/platform/macos/gui/runtime/*.mm",
-                "apps/desktop/src/platform/macos/gui/tray/*.mm",
-                "apps/desktop/src/platform/macos/gui/metal_video_renderer.mm",
-                "apps/desktop/src/platform/macos/gui/video_frame_scheduler.mm",
-                "apps/desktop/src/platform/macos/gui/video_renderer_factory_metal.mm")
-            add_files("apps/desktop/src/platform/macos/gui/window_drag_mac.mm",
-                "apps/desktop/src/platform/macos/gui/native_cursor_mac.mm")
+            add_files("apps/desktop/src/platform/macos/gui/runtime/*.mm")
+            if not host then
+                add_files("apps/desktop/resources/macos/crossdesk.icns",
+                    "apps/desktop/resources/macos/rustdesk-status.png",
+                    {rule = "utils.bin2c", nozeroend = true})
+                add_files("apps/desktop/src/platform/macos/gui/tray/*.mm",
+                    "apps/desktop/src/platform/macos/gui/metal_video_renderer.mm",
+                    "apps/desktop/src/platform/macos/gui/video_frame_scheduler.mm",
+                    "apps/desktop/src/platform/macos/gui/video_renderer_factory_metal.mm",
+                    "apps/desktop/src/platform/macos/gui/window_drag_mac.mm",
+                    "apps/desktop/src/platform/macos/gui/native_cursor_mac.mm")
+            end
             add_mxxflags("-fobjc-arc")
             add_frameworks("Security", "UniformTypeIdentifiers", {public = true})
             add_includedirs("apps/desktop/src/platform/macos/gui",
@@ -961,6 +974,19 @@ function setup_targets()
             add_includedirs("apps/desktop/src/platform/windows/input",
                 "apps/desktop/src/platform/common/input")
             add_includedirs("libs/wire/include")
+    end
+
+    if host then
+        target("rustdesk_host")
+            set_kind("binary")
+            set_languages("c++20")
+            add_defines("FMT_CONSTEVAL=")
+            add_deps("rd_log", "desktop_common", "host_runtime", "single_instance",
+                "macos_runtime_daemon", "autostart", "config_center", "path_manager", "updater_core")
+            add_deps("crossdesk_updater", {inherit = false})
+            add_files("apps/desktop/src/platform/macos/host/main.cpp")
+            add_includedirs("apps/desktop/src")
+        return
     end
 
     target("crossdesk")

@@ -46,7 +46,10 @@ std::vector<unsigned char> Unhex(const std::string& value, std::size_t size) {
 std::string ExpectedFilename(const std::string& platform, const std::string& version) {
   if (version.empty() || version.find_first_not_of("0123456789.-") != std::string::npos)
     throw std::runtime_error("Invalid release filename version");
-#ifdef CROSSDESK_RUSTDESK_DESKTOP
+#ifdef CROSSDESK_RUSTDESK_HOST
+  if (platform != "macos-arm64-host") throw std::runtime_error("Unsupported Host platform");
+  return "RustDesk-Host-macOS-arm64-" + version + ".pkg";
+#elif defined(CROSSDESK_RUSTDESK_DESKTOP)
   if (platform != "macos-arm64") throw std::runtime_error("Unsupported RustDesk platform");
   return "RustDesk-macOS-arm64-" + version + ".pkg";
 #else
@@ -119,7 +122,9 @@ std::string PlatformKey(const fs::path& executable, bool portable) {
   return portable ? "windows-x86-portable" : "windows-x86";
 #elif defined(__APPLE__)
   (void)executable; (void)portable;
-#if defined(__aarch64__) || defined(__arm64__)
+#if defined(CROSSDESK_RUSTDESK_HOST)
+  return "macos-arm64-host";
+#elif defined(__aarch64__) || defined(__arm64__)
   return "macos-arm64";
 #else
   return "macos-x64";

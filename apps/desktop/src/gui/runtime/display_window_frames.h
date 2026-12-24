@@ -29,7 +29,13 @@ class DisplayWindowFrames {
     int current = 0;
     int pending = -1;
   };
-  void SetDisplayCount(size_t count);
+  void SetDisplayCount(size_t count) {
+    std::lock_guard lock(mutex_);
+    count_ = count;
+    if (size_t(selection_.current) >= count) selection_.current = 0;
+    if (selection_.pending >= int(count)) selection_.pending = -1;
+    if (!count) last_received_ = 0;
+  }
   void Request(int display);
   Selection Poll(Clock::time_point now);
   std::shared_ptr<DisplayWindowFrame> Open(

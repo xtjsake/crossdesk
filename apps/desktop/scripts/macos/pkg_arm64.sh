@@ -7,6 +7,10 @@ APP_NAME="crossdesk"
 DISPLAY_NAME="RustDesk"
 APP_EXECUTABLE="CrossDesk"
 EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/crossdesk"
+HOST="${MAC_RUSTDESK_HOST:-false}"
+if [[ "$HOST" == true ]]; then
+    EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/rustdesk_host"
+fi
 PLATFORM="macos"
 ARCH="arm64"
 BINARY_ARCH="arm64"
@@ -123,12 +127,22 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-/usr/libexec/PlistBuddy -c "Merge '${PROJECT_ROOT}/apps/desktop/resources/macos/microphone_usage.plist'" "${CONTENTS_DIR}/Info.plist"
+if [[ "$HOST" == true ]]; then
+    INSTALLER_TITLE="RustDesk Host ${DISPLAY_VERSION}"
+    /usr/libexec/PlistBuddy -c 'Add :RustDeskVariant string host' -c 'Add :LSUIElement bool true' "${CONTENTS_DIR}/Info.plist"
+else
+    /usr/libexec/PlistBuddy -c "Merge '${PROJECT_ROOT}/apps/desktop/resources/macos/microphone_usage.plist'" "${CONTENTS_DIR}/Info.plist"
+fi
 
 xattr -cr "${APP_BUNDLE}" 2>/dev/null || true
 find "${APP_BUNDLE}" -name '._*' -delete
 
-"${SCRIPT_DIR}/bundle_app.sh" "${APP_BUNDLE}" "${BINARY_ARCH}" "$(dirname "${EXECUTABLE_PATH}")/libslint_cpp.dylib"
+if [[ "$HOST" == true ]]; then
+    mkdir -p "${CONTENTS_DIR}/Frameworks"
+    bash "${SCRIPT_DIR}/sign_app.sh" "${APP_BUNDLE}"
+else
+    "${SCRIPT_DIR}/bundle_app.sh" "${APP_BUNDLE}" "${BINARY_ARCH}" "$(dirname "${EXECUTABLE_PATH}")/libslint_cpp.dylib"
+fi
 "${SCRIPT_DIR}/verify_app.sh" "${APP_BUNDLE}" "${BINARY_ARCH}"
 
 echo ".app created successfully."
@@ -142,6 +156,16 @@ if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
 fi
 
 mkdir -p build_pkg_resources
+if [[ "$HOST" == true ]]; then
+cat > build_pkg_resources/welcome.html <<EOF
+<!doctype html><meta charset="utf-8">
+<h1>${INSTALLER_TITLE}</h1>
+<p>此被控端将替换“应用程序”中的 RustDesk 桌面版，保留原用户配置和登录项。请先退出原应用。</p>
+<p>启动后无窗口。已授权的远程用户可操作当前桌面、传输文件并按设置同步剪贴板。</p>
+<p>请在系统设置检查屏幕录制和辅助功能权限。在终端运行以下命令查看启动、停止和更新选项。</p>
+<code>/Applications/RustDesk.app/Contents/MacOS/CrossDesk --help</code>
+EOF
+else
 cat > build_pkg_resources/welcome.html <<EOF
 <!doctype html>
 <html>
@@ -176,6 +200,7 @@ cat > build_pkg_resources/welcome.html <<EOF
 </body>
 </html>
 EOF
+fi
 
 echo "building pkg..."
 mkdir -p build_pkg_temp/payload
@@ -192,7 +217,16 @@ pkgbuild \
   build_pkg_temp/${APP_NAME}-component.pkg
 rm -rf build_pkg_temp/payload
 
-cp "${RESOURCES_DIR}/CrossDeskMicrophone.pkg" build_pkg_temp/CrossDeskMicrophone.pkg
+MICROPHONE_LINE=""
+MICROPHONE_CHOICE=""
+if [[ "$HOST" != true ]]; then
+    cp "${RESOURCES_DIR}/CrossDeskMicrophone.pkg" build_pkg_temp/CrossDeskMicrophone.pkg
+    MICROPHONE_LINE='<line choice="cn.crossdesk.microphone.driver"/>'
+    MICROPHONE_CHOICE='<choice id="cn.crossdesk.microphone.driver" visible="false">
+        <pkg-ref id="cn.crossdesk.microphone.driver"/>
+    </choice>
+    <pkg-ref id="cn.crossdesk.microphone.driver" version="1">CrossDeskMicrophone.pkg</pkg-ref>'
+fi
 cat > build_pkg_temp/Distribution <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
@@ -207,17 +241,14 @@ cat > build_pkg_temp/Distribution <<EOF
     <choices-outline>
         <line choice="default">
             <line choice="${IDENTIFIER}"/>
-            <line choice="cn.crossdesk.microphone.driver"/>
+            ${MICROPHONE_LINE}
         </line>
     </choices-outline>
     <choice id="default" title="${INSTALLER_TITLE}"/>
     <choice id="${IDENTIFIER}" title="${INSTALLER_TITLE}" visible="false">
         <pkg-ref id="${IDENTIFIER}"/>
     </choice>
-    <choice id="cn.crossdesk.microphone.driver" visible="false">
-        <pkg-ref id="cn.crossdesk.microphone.driver"/>
-    </choice>
-    <pkg-ref id="cn.crossdesk.microphone.driver" version="1">CrossDeskMicrophone.pkg</pkg-ref>
+    ${MICROPHONE_CHOICE}
     <pkg-ref id="${IDENTIFIER}" version="${APP_VERSION}" onConclusion="none">crossdesk-component.pkg</pkg-ref>
 </installer-gui-script>
 EOF

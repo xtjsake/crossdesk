@@ -28,6 +28,12 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
     option_end()
 
+    option("CROSSDESK_RUSTDESK_HOST")
+        set_default(false)
+        set_showmenu(true)
+        set_description("Build the standalone macOS arm64 RustDesk host without Slint")
+    option_end()
+
     option("CROSSDESK_RUSTDESK_DESKTOP")
         set_default(false)
         set_showmenu(true)
@@ -88,7 +94,16 @@ function setup_options_and_dependencies(enable_dependencies)
     add_requireconfs("**.openssl", "**.openssl3",
         {version = "3.3.2", system = false, override = true})
     add_requires("spdlog 1.14.1", {system = false})
-    add_requires("slint 1.19.1", {configs = {shared = true}})
+    if is_config("CROSSDESK_RUSTDESK_HOST", true) then
+        if not is_plat("macosx") or not is_arch("arm64") or
+            not is_config("CROSSDESK_RUSTDESK_DESKTOP", true) or is_config("CROSSDESK_PORTABLE", true) then
+            raise("Host requires a non-portable RustDesk macOS arm64 build")
+        end
+        add_defines("CROSSDESK_RUSTDESK_HOST=1")
+    else
+        add_requires("slint 1.19.1", {configs = {shared = true}})
+        add_requires("tinyfiledialogs 3.15.1")
+    end
     if is_plat("linux") then
         add_requires("crossdesk_sdl3 3.2.26", {alias = "libsdl3", system = false,
             configs = {shared = false}})
@@ -97,5 +112,4 @@ function setup_options_and_dependencies(enable_dependencies)
     end
     add_requires("openssl3 3.3.2", {system = false})
     if not is_plat("macosx") then add_requires("libcurl 8.21.0") end
-    add_requires("tinyfiledialogs 3.15.1")
 end

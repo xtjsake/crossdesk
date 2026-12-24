@@ -33,6 +33,8 @@ namespace crossdesk::unlock { struct HostExchange; }
 #include "network/lan/lan_session_manager.h"
 #include "privacy_controller.h"
 #include "runtime/gui_state.h"
+#include "runtime/cursor_state_provider.h"
+#include "runtime/cursor_image.h"
 #include "runtime/disconnect_lock_policy.h"
 #include "runtime/display_resolution_restoration.h"
 #include "runtime/announcement_inbox.h"
@@ -202,6 +204,24 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool UpdateNetworkTime();
   void TickSignalReconnect();
   int ForceSignalReconnect(bool register_device = false);
+
+  struct CursorDeliveryState {
+    CursorState last_sent{};
+    uint64_t connection_epoch = 0;
+    CursorImageCache<bool> sent_images;
+    bool has_sent = false;
+    bool feedback_pending = false;
+    std::chrono::steady_clock::time_point last_sent_time{};
+  };
+
+  CursorStateProvider cursor_state_provider_;
+  std::unordered_map<std::string, CursorDeliveryState>
+      cursor_delivery_states_;
+  std::shared_ptr<const CapturedCursorImage> last_captured_cursor_image_;
+  CursorImageCache<std::string> encoded_cursor_images_;
+  uint64_t last_captured_cursor_image_id_ = 0;
+  uint32_t cursor_state_sequence_ = 0;
+  void ShareLocalCursorState();
 
   void HandleRecentConnections();
   void QueueIncomingHistory(const IncomingHistory& history);
@@ -376,6 +396,8 @@ class GuiRuntime : protected gui_detail::GuiState {
 #endif
 #if CROSSDESK_HAS_DEVICE_CLI
   bool UpdateMaintenanceActive() const;
+#endif
+#if CROSSDESK_HAS_DEVICE_CLI || defined(CROSSDESK_RUSTDESK_HOST)
   bool device_cli_only_ = false;
 #endif
   bool managed_host_frontend_ = false;
@@ -477,6 +499,18 @@ class GuiRuntime : protected gui_detail::GuiState {
   void SendLocalHostHello();
   bool SendLocalHostCommand(nlohmann::json message);
 #endif
+  // A signed-in macOS Host has a user pasteboard and filesystem, but no
+  // microphone or privacy UI. System/greeter hosts must keep rejecting data.
+  bool LocalUserDataAvailable() const {
+#ifdef CROSSDESK_RUSTDESK_HOST
+    return true;
+#else
+    return !unattended_host_;
+#endif
+  }
+  bool UserDataAvailable() const {
+    return LocalUserDataAvailable() || UserSessionFeaturesAvailable();
+  }
   bool UserSessionFeaturesAvailable() const {
 #ifdef _WIN32
     return !unattended_host_ || local_gui_ready_.load();

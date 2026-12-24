@@ -644,7 +644,7 @@ bool FileTransferManager::SupportsDragSources(const std::string& remote) {
 bool FileTransferManager::OpenBrowser(const std::string& remote) {
   auto props = owner_.FindRemoteSession(remote);
   auto events = props ? props->peer_events_ : owner_.ControllerEvents(remote);
-  if (!events || !events->DataAllowed() || owner_.unattended_host_ ||
+  if (!events || !events->DataAllowed() || !owner_.LocalUserDataAvailable() ||
       (props ? props->view_only_ || props->closing_ || !props->connection_established_
              : !owner_.IsAuthorizedController(remote))) return false;
   std::lock_guard lock(browser_mutex_);
@@ -843,7 +843,7 @@ void FileTransferManager::CancelBrowserTransfer(const std::string& remote, uint3
 bool FileTransferManager::BrowserConnected(const std::string& remote) {
   auto props = owner_.FindRemoteSession(remote);
   auto events = props ? props->peer_events_ : owner_.ControllerEvents(remote);
-  if (!events || !events->DataAllowed() || owner_.unattended_host_ ||
+  if (!events || !events->DataAllowed() || !owner_.LocalUserDataAvailable() ||
       (props ? props->view_only_ || props->closing_ || !props->connection_established_
              : !owner_.IsAuthorizedController(remote))) return false;
   std::lock_guard lock(browser_mutex_);
@@ -915,7 +915,7 @@ bool FileTransferManager::HandleBrowser(const char* data, size_t size,
   if (!message.is_object() || message.value("type", FileBrowser::Json{}) != "file_browser") return false;
   auto props = owner_.FindRemoteSession(remote);
   auto events = props ? props->peer_events_ : owner_.ControllerEvents(remote);
-  if (owner_.unattended_host_ || !events || events.get() != handler || !events->DataAllowed() ||
+  if (!owner_.LocalUserDataAvailable() || !events || events.get() != handler || !events->DataAllowed() ||
       (props ? props->view_only_ || props->closing_ || !props->connection_established_
              : !owner_.IsAuthorizedController(remote))) return true;
   bool opened;

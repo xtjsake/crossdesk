@@ -66,14 +66,6 @@ void DisplayWindowFrame::Update(const MiniRtcVideoFrame& frame) {
   MarkDirty();
 }
 
-void DisplayWindowFrames::SetDisplayCount(size_t count) {
-  std::lock_guard lock(mutex_);
-  count_ = count;
-  if (size_t(selection_.current) >= count) selection_.current = 0;
-  if (selection_.pending >= int(count)) selection_.pending = -1;
-  if (!count) last_received_ = 0;
-}
-
 void DisplayWindowFrames::Request(int display) {
   std::lock_guard lock(mutex_);
   selection_.pending = display;

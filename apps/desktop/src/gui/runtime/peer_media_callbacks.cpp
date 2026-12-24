@@ -1,4 +1,7 @@
+#ifndef CROSSDESK_RUSTDESK_HOST
 #include <libyuv.h>
+#include "nv12_scaler.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -9,12 +12,12 @@
 #include <string>
 #include <vector>
 
-#include "nv12_scaler.h"
 #include "platform/video_renderer.h"
 #include "runtime/gui_runtime.h"
 #include "runtime/peer_event_handler.h"
 
 namespace crossdesk {
+#ifndef CROSSDESK_RUSTDESK_HOST
 namespace {
 
 constexpr auto kBackgroundSnapshotInterval = std::chrono::seconds(1);
@@ -271,6 +274,12 @@ void PeerEventHandler::OnReceiveVideoBuffer(
     runtime->NotifyVideoFrameReady(*props);
   }
 }
+
+#else
+// No outgoing sessions or local video renderer in the standalone host.
+void PeerEventHandler::OnReceiveVideoBuffer(const MiniRtcVideoFrame*, const char*, size_t,
+                                             const char*, size_t, void*) {}
+#endif
 
 void PeerEventHandler::OnReceiveAudioBuffer(
     const char* data, size_t size, const char* user_id, size_t user_id_size,

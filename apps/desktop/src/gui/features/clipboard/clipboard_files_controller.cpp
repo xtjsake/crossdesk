@@ -20,7 +20,7 @@ struct ClipboardController::FileSession {
 
 bool ClipboardController::FileSessionActive(const std::string& remote,
                                             const std::shared_ptr<FileSession>& session) {
-  if (!session || !events_enabled_.load() || owner_.unattended_host_) return false;
+  if (!session || !events_enabled_.load() || !owner_.LocalUserDataAvailable()) return false;
   const auto events = session->events.lock();
   if (!events || !events->DataAllowed()) return false;
   if (session->controlling) {
@@ -55,7 +55,7 @@ bool ClipboardController::CanReceiveFileOffer(const gui_detail::RemoteSession& v
 void ClipboardController::SetFileSupport(const std::string& remote, PeerEventHandler* source,
                                          bool supported, bool folders, bool image_ack) {
 #ifndef __OHOS__
-  if (!events_enabled_.load() || owner_.unattended_host_) return;
+  if (!events_enabled_.load() || !owner_.LocalUserDataAvailable()) return;
   const auto viewer = owner_.FindRemoteSession(remote);
   const auto events = viewer ? viewer->peer_events_ : owner_.ControllerEvents(remote);
   if (!events || events.get() != source || !events->DataAllowed()) return;

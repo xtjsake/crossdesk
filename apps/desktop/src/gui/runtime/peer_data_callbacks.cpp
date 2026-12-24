@@ -153,7 +153,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
     if (!trusted) return;
   }
   // A service host must not expose its filesystem or clipboard.
-  if (runtime->unattended_host_ &&
+  if (!runtime->LocalUserDataAvailable() &&
       (source_id == runtime->file_label_ ||
        source_id == runtime->file_feedback_label_ ||
        source_id == runtime->clipboard_label_ ||
